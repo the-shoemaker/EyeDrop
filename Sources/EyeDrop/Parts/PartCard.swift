@@ -119,13 +119,14 @@ private struct PartEachText<Label: View>: View {
 
 /// A row's name on the left and what belongs to it on the right. If both don't fit, the name wraps first, but keeps room for a whole word.
 /// Only then does the right side get narrower. An HStack would squeeze a button to "S…" or break the name inside a word.
-/// If the right side can't get narrower, for example a menu in very large text, it goes below the name.
+/// If the right side can't get narrower, or doesn't want to (`PartGoesBelow`), it goes below the name. A menu does.
 struct PartRow: Layout {
     private let gap: CGFloat = 12, leastName: CGFloat = 120
     private func widths(_ subviews: Subviews, in width: CGFloat?) -> (name: CGFloat, end: CGFloat, isBelow: Bool) {
         let name = subviews[0].sizeThatFits(.unspecified).width, end = subviews[1].sizeThatFits(.unspecified).width
         guard let width, width.isFinite else { return (name, end, false) }
         let room = max(width - gap - min(name, leastName), 0)
+        if end > room, subviews[1][PartGoesBelow.self] { return (width, min(end, width), true) }
         let real = end <= room ? end : subviews[1].sizeThatFits(ProposedViewSize(width: room, height: nil)).width
         if real > room + 1 { return (width, min(real, width), true) }
         return (max(width - gap - real, 0), real, false)
@@ -146,16 +147,35 @@ struct PartRow: Layout {
     }
 }
 
+private struct PartGoesBelow: LayoutValueKey { static let defaultValue = false }
+
+private struct PartSwitchKey: EnvironmentKey { static let defaultValue: Color? = nil }
+extension EnvironmentValues {
+    fileprivate var partSwitch: Color? { get { self[PartSwitchKey.self] } set { self[PartSwitchKey.self] = newValue } }
+}
+extension View {
+    /// The colour of all switches in here that are on, for an app whose own colour doesn't suit them, for example white or grey. Goes on the settings as a whole.
+    func partSwitches(_ colour: Color?) -> some View { environment(\.partSwitch, colour) }
+}
+
 struct PartToggleStyle: ToggleStyle {
-    func makeBody(configuration c: Configuration) -> some View {
+    func makeBody(configuration c: Configuration) -> some View { PartToggleRow(row: c) }
+}
+private struct PartToggleRow: View {
+    let row: ToggleStyleConfiguration
+    @Environment(\.partSwitch) private var colour
+    var body: some View {
         PartRow {
-            PartRowText { c.label }.accessibilityHidden(true)
-            // The switch keeps the label for VoiceOver.
-            Toggle(isOn: c.$isOn) { c.label }.labelsHidden().toggleStyle(.switch)
-            #if os(macOS)
-                .controlSize(.small)
-            #endif
+            PartRowText { row.label }.accessibilityHidden(true)
+            if let colour { control.tint(colour) } else { control }
         }
+    }
+    // The switch keeps the label for VoiceOver.
+    private var control: some View {
+        Toggle(isOn: row.$isOn) { row.label }.labelsHidden().toggleStyle(.switch)
+        #if os(macOS)
+            .controlSize(.small)
+        #endif
     }
 }
 
@@ -225,18 +245,29 @@ struct PartPicker<Value: Hashable, Options: View>: View {
     var body: some View {
         PartRow {
             PartRowText { Text(title); if let note { Text(note) } }.accessibilityHidden(true)
-            if segmented { ViewThatFits(in: .horizontal) { picker.pickerStyle(.segmented); menu } } else { menu }
+            if segmented { ViewThatFits(in: .horizontal) { picker.pickerStyle(.segmented).fixedSize(); menu.fixedSize() } } else { menu.layoutValue(key: PartGoesBelow.self, value: true) }
         }
     }
     private var menu: some View {
-        picker.pickerStyle(.menu)
         #if os(iOS)
-            // Without the menu's own margin, its text ends where the switches and values above and below do, and starts where the name does when it's below it.
-            .padding(.horizontal, -12)
+        // The system would break a long choice in very large text into lines and cut them off. So it gets smaller until it fits.
+        ViewThatFits(in: .horizontal) {
+            let menu = picker.pickerStyle(.menu)
+            menu.fixedSize()
+            menu.fixedSize().dynamicTypeSize(...(.accessibility3))
+            menu.fixedSize().dynamicTypeSize(...(.accessibility1))
+            menu.fixedSize().dynamicTypeSize(...(.xxLarge))
+            menu.fixedSize().dynamicTypeSize(...(.large))
+            menu.dynamicTypeSize(...(.large))
+        }
+        // Without the menu's own margin, its text ends where the switches and values above and below do, and starts where the name does when it's below it.
+        .padding(.horizontal, -12)
+        #else
+        picker.pickerStyle(.menu)
         #endif
     }
     private var picker: some View {
-        Picker(title, selection: selection) { options }.labelsHidden().fixedSize()
+        Picker(title, selection: selection) { options }.labelsHidden()
         #if os(iOS)
             .tint(.secondary)
         #endif

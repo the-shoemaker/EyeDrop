@@ -176,6 +176,8 @@ struct PartSidebar: View {
                         .animation(.easeOut(duration: 0.15), value: nav.isSearching)
                 }
                 .onChange(of: nav.chosen) { _, id in if nav.isSearching, let id { proxy.scrollTo(id) } }
+                // In a low window, the page that is open stays in sight, also when a link, the arrow keys or the search opened it.
+                .onChange(of: nav.tab + (nav.isSearching ? "?" : ""), initial: true) { if !nav.isSearching { let tab = nav.tab; Task { proxy.scrollTo("tab " + tab) } } }
             }
             // Always in the same place, however long the list or low the window.
             row(.about).padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 12)
@@ -193,7 +195,10 @@ struct PartSidebar: View {
 
     private var pages: some View {
         VStack(alignment: .leading, spacing: 16) {
-            ForEach(groups, id: \.self) { group in VStack(spacing: 2) { ForEach(group, content: row) } }
+            ForEach(groups, id: \.self) { group in VStack(spacing: 2) { ForEach(group) { tab in
+                // Taller than the row, so that it doesn't stop in the fade at the edge.
+                row(tab).background { Color.clear.frame(height: 78).id("tab " + tab.id) }
+            } } }
         }
     }
     private func row(_ tab: PartTab) -> some View {

@@ -24,6 +24,10 @@ struct PartPage<Content: View>: View {
             .padding(.horizontal, PartStyle.margin).padding(.top, 8).padding(.bottom, 32)
             .frame(maxWidth: .infinity)
         }
+        #if os(iOS)
+        // In a sheet the system lets the first page shine through and paints the pages opened from it. This way all have the same ground.
+        .background(Color(uiColor: .systemBackground), ignoresSafeAreaEdges: .all)
+        #endif
         .partTop(title)
         .partLands()
     }

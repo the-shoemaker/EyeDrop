@@ -39,6 +39,8 @@ struct PartApp {
     var build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
     var privacy: [Text], policy: URL?
     var credits: [Credit] = []
+    /// Small, below all credits, for example that the app has nothing to do with the maker of a server it works with. Translated already.
+    var creditsNote: String?
     /// Newest first.
     var releases: [Release]
     var support = URL(string: "https://nsbmedia.ch/support"), website: URL?, source: URL?
@@ -118,7 +120,7 @@ struct PartAbout: View {
             .controlSize(.large).partSpot("quit").padding(.top, 12)
             #endif
         }
-        .frame(maxWidth: .infinity)
+        .multilineTextAlignment(.center).frame(maxWidth: .infinity)
         .padding(.top, 6)
         // Its middle is the middle of the icon.
         .background(alignment: .top) { PartGlow(colours: app.glow).padding(.top, 6 + 64 - 300) }
@@ -259,13 +261,14 @@ private struct PartCredits: View {
                         Text(work.terms).font(.partSmall).foregroundStyle(.secondary)
                         if let licence = work.licence {
                             let isOpen = open.name == work.id
-                            Button(isOpen ? partSay("Hide Licence", "Lizenz ausblenden") : partSay("Show Licence", "Lizenz anzeigen")) { open.name = isOpen ? nil : work.id }
+                            Button(isOpen ? partSay("Hide License", "Lizenz ausblenden") : partSay("Show License", "Lizenz anzeigen")) { open.name = isOpen ? nil : work.id }
                                 .buttonStyle(.bordered).controlSize(.small).padding(.top, 5)
                             if isOpen { Text(licence).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).padding(.top, 6) }
                         }
                     }
                     .padding(PartStyle.inset + 2).frame(maxWidth: .infinity, alignment: .leading).partCard()
                 }
+                if let note = app.creditsNote { Text(note).font(.partSmall).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, PartStyle.inset + 2) }
             }
         }
     }
