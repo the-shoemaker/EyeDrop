@@ -6,7 +6,9 @@ cd "$(dirname "$0")"
 APP=build/EyeDrop.app
 SCRATCH="${EYEDROP_BUILD_CACHE:-$HOME/Library/Caches/EyeDrop-build}"   # keep build churn out of the synced project folder
 
-swift build --build-system native -c release --scratch-path "$SCRATCH" -Xswiftc -Osize
+# --disable-keychain: the only dependency is public. SwiftPM would otherwise look for a GitHub login in the keychain,
+# and macOS stops the build with a dialog nobody sees.
+swift build --build-system native --disable-keychain -c release --scratch-path "$SCRATCH" -Xswiftc -Osize
 BINDIR="$(swift build --build-system native -c release --scratch-path "$SCRATCH" -Xswiftc -Osize --show-bin-path)"
 BIN="$BINDIR/EyeDrop"
 
