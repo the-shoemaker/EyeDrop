@@ -1,5 +1,4 @@
 import AppKit
-import ServiceManagement
 import SwiftUI
 
 // The settings pages. Window, sidebar, search, cards, rows and About come from Parts, which all apps share.
@@ -97,24 +96,18 @@ private func decimal(_ value: Double) -> String { value.formatted(.number.precis
 
 private struct GeneralPage: View {
     @ObservedObject private var s = Settings.shared
-    @ViewState private var loginEnabled = SMAppService.mainApp.status == .enabled
-    @ViewState private var loginError: String?
 
     var body: some View {
         PartPage("General") {
             PartCard("Shortcut") {
-                shortcut("Pick color", s.hotKeyError ?? String(localized: "Works in any app. Press it again to cancel."), $s.shortcut).partSpot("pick")
-                shortcut("Show history", s.showMenuBarIcon ? String(localized: "Opens the menu bar popover.") : String(localized: "Opens a floating window."), $s.historyShortcut).partSpot("showHistory")
-                shortcut("Compare with last pick", String(localized: "Split ring: your last color vs. the live one, with ΔE difference."), $s.compareShortcut).partSpot("compare")
-                shortcut("Pick text and background", String(localized: "Picks two colors, then shows the contrast checker."), $s.contrastShortcut).partSpot("pickBoth")
+                shortcut("Pick color", String(localized: "Works in any app. Press it again to cancel."), $s.shortcut, .pick).partSpot("pick")
+                shortcut("Show history", s.showMenuBarIcon ? String(localized: "Opens the menu bar popover.") : String(localized: "Opens a floating window."), $s.historyShortcut, .history).partSpot("showHistory")
+                shortcut("Compare with last pick", String(localized: "Split ring: your last color vs. the live one, with ΔE difference."), $s.compareShortcut, .compare).partSpot("compare")
+                shortcut("Pick text and background", String(localized: "Picks two colors, then shows the contrast checker."), $s.contrastShortcut, .contrastPair).partSpot("pickBoth")
                 LabeledContent("Pick a color now") { Button("Pick Color") { startPicking() } }.partSpot("pickNow")
             }
             PartCard("Startup", note: "EyeDrop has no Dock icon. Open it again from Spotlight or Finder to show these settings.") {
-                Toggle(isOn: Binding(get: { loginEnabled }, set: setLogin)) {
-                    Text("Open at login")
-                    if let loginError { Text(loginError) }
-                }
-                .partSpot("login")
+                PartLogin()
                 Toggle(isOn: $s.showMenuBarIcon) {
                     Text("Show in menu bar")
                     Text("Click the icon for history and contrast; right-click for the menu.")
@@ -126,21 +119,14 @@ private struct GeneralPage: View {
                 ForEach(PickingKey.all) { key in LabeledContent { Text(key.keys) } label: { Text(key.title) }.partSpot(key.id) }
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            loginEnabled = SMAppService.mainApp.status == .enabled
+    }
+
+    private func shortcut(_ title: LocalizedStringKey, _ note: String, _ value: Binding<Shortcut?>, _ action: HotKeyAction) -> some View {
+        let taken = s.takenShortcuts.contains(action) ? value.wrappedValue : nil
+        return LabeledContent { ShortcutRecorder(shortcut: value, isTaken: taken != nil) } label: {
+            Text(title)
+            Text(taken.map { String(localized: "\($0.displayString) is already used by another app or shortcut. Choose a different one.") } ?? note)
         }
-    }
-
-    private func shortcut(_ title: LocalizedStringKey, _ note: String, _ value: Binding<Shortcut?>) -> some View {
-        LabeledContent { ShortcutRecorder(shortcut: value) } label: { Text(title); Text(note) }
-    }
-
-    private func setLogin(_ on: Bool) {
-        do {
-            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-            loginError = nil
-        } catch { loginError = error.localizedDescription }
-        loginEnabled = SMAppService.mainApp.status == .enabled
     }
 }
 
@@ -437,59 +423,7 @@ private struct CustomFormatRow: View {
 // MARK: - Permissions
 
 private struct PermissionsPage: View {
-    @ViewState private var allowed = Permissions.screenRecording
-    @ViewState private var accessibilityAllowed = Paster.isAllowed
-
-    var body: some View {
-        PartPage("Permissions") {
-            PartCard {
-                LabeledContent {
-                    status(allowed) { Permissions.requestScreenRecording(); Permissions.openScreenRecordingSettings() }
-                } label: {
-                    Text("Screen Recording")
-                    Text("Needed to read colors from the screen. Pixels are only read while the loupe is open.")
-                }
-                .partSpot("screenRecording")
-                LabeledContent {
-                    status(accessibilityAllowed) { Paster.requestAccess(); Paster.openAccessibilitySettings() }
-                } label: {
-                    Text("Accessibility")
-                    Text("Optional. Only needed to paste colors into other apps for you.")
-                }
-                .partSpot("accessibility")
-            }
-            PartCard {
-                LabeledContent {
-                    HStack(spacing: 8) {
-                        Button("Check Again", action: check)
-                        Button("Restart") { relaunch() }
-                    }
-                } label: {
-                    Text("Just allowed something?")
-                    Text("Sometimes EyeDrop only notices after a restart.")
-                }
-                .partSpot("restart")
-            }
-        }
-        .onAppear(perform: check)
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in check() }
-    }
-
-    @ViewBuilder private func status(_ allowed: Bool, ask: @escaping () -> Void) -> some View {
-        if allowed {
-            HStack(spacing: 5) { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityHidden(true); Text("Allowed") }
-        } else { Button("Allow…", action: ask) }
-    }
-
-    private func check() { allowed = Permissions.screenRecording; accessibilityAllowed = Paster.isAllowed }
-
-    private func relaunch() {
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/bin/sh")
-        task.arguments = ["-c", "sleep 0.5; open \"$0\" --args --settings", Bundle.main.bundlePath]
-        try? task.run()
-        NSApp.terminate(nil)
-    }
+    var body: some View { PartPage("Permissions") { PartPermissions(restart: true, arguments: ["--settings"], [Screens.screenRecording, Screens.accessibility]) } }
 }
 
 // MARK: - Shortcut recorder
@@ -497,7 +431,6 @@ private struct PermissionsPage: View {
 final class RecorderModel: ObservableObject {
     @Published var recording = false
     @Published var liveModifiers: NSEvent.ModifierFlags = []
-    @Published var hovering = false
     private var monitor: Any?
 
     func start(onRecord: @escaping (Shortcut?) -> Void) {
@@ -535,31 +468,11 @@ final class RecorderModel: ObservableObject {
 
 struct ShortcutRecorder: View {
     @Binding var shortcut: Shortcut?
+    var isTaken = false
     @StateObject private var model = RecorderModel()
 
     var body: some View {
-        HStack(spacing: 6) {
-            if model.recording {
-                Text(liveLabel).foregroundStyle(.secondary)
-                    .padding(.horizontal, 8).padding(.vertical, 4)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
-                Button("Cancel") { model.stop() }
-            } else {
-                Button(shortcut?.displayString ?? String(localized: "Record Shortcut")) { model.start { shortcut = $0 } }
-                    .font(.system(.callout, design: .monospaced))
-                if shortcut != nil {
-                    Button { shortcut = nil } label: { Image(systemName: "minus.circle").foregroundStyle(.secondary) }
-                        .buttonStyle(.borderless)
-                        .help("Remove shortcut").accessibilityLabel("Remove shortcut")
-                }
-            }
-        }
-        .fixedSize()
-        .onDisappear { if model.recording { model.stop() } }
-    }
-
-    private var liveLabel: String {
-        let m = Shortcut(keyCode: 0, modifiers: model.liveModifiers).modifierSymbols
-        return m.isEmpty ? String(localized: "Press shortcut") : m + "…"
+        PartShortcut(shortcut?.displayString, held: Shortcut(keyCode: 0, modifiers: model.liveModifiers).modifierSymbols, isRecording: model.recording, isTaken: isTaken,
+                     record: { model.start { shortcut = $0 } }, stop: { model.stop() }, remove: { shortcut = nil })
     }
 }

@@ -30,7 +30,7 @@
 "Pick Color" = "Farbe aufnehmen";
 "Startup" = "Start";
 "EyeDrop has no Dock icon. Open it again from Spotlight or Finder to show these settings." = "EyeDrop hat kein Symbol im Dock. Öffne es nochmals über Spotlight oder den Finder, um diese Einstellungen zu zeigen.";
-"Open at login" = "Bei der Anmeldung öffnen";
+"Open at Login" = "Beim Anmelden öffnen";
 "Show in menu bar" = "In der Menüleiste zeigen";
 "Click the icon for history and contrast; right-click for the menu." = "Ein Klick auf das Symbol zeigt Verlauf und Kontrast, ein Rechtsklick das Menü.";
 "Welcome" = "Willkommen";
@@ -50,9 +50,6 @@
 "Cancel" = "Abbrechen";
 "Esc or right-click" = "Esc oder Rechtsklick";
 "Open settings" = "Einstellungen öffnen";
-"Record Shortcut" = "Kurzbefehl aufnehmen";
-"Press shortcut" = "Tasten drücken";
-"Remove shortcut" = "Kurzbefehl entfernen";
 "Space" = "Leertaste";
 "%@ is already used by another app or shortcut. Choose a different one." = "%@ gehört schon einer anderen App oder einem anderen Kurzbefehl. Wähle einen anderen.";
 
@@ -247,13 +244,7 @@
 /* Settings: Permissions */
 "Permissions" = "Berechtigungen";
 "Screen Recording" = "Bildschirmaufnahme";
-"Needed to read colors from the screen. Pixels are only read while the loupe is open." = "Nötig, um Farben vom Bildschirm zu lesen. Gelesen wird nur, solange die Lupe offen ist.";
 "Accessibility" = "Bedienungshilfen";
-"Optional. Only needed to paste colors into other apps for you." = "Freiwillig. Nur nötig, um Farben für dich in andere Apps einzufügen.";
-"Allowed" = "Erlaubt";
-"Just allowed something?" = "Gerade etwas erlaubt?";
-"Sometimes EyeDrop only notices after a restart." = "Manchmal merkt EyeDrop es erst nach einem Neustart.";
-"Check Again" = "Erneut prüfen";
 "Restart EyeDrop" = "EyeDrop neu starten";
 
 /* Loupe */
@@ -297,4 +288,3 @@
 "EyeDrop connects to two places. It looks for updates on GitHub and downloads them there. And when you open its window or menu, it looks for notices on nsbmedia.ch, once a day at most. That server receives your IP address and the name of the file, like with any website, and nothing else about you. “Check Automatically” under Updates turns both off." = "EyeDrop verbindet sich mit zwei Orten. Es sucht auf GitHub nach Updates und lädt sie von dort. Und wenn du sein Fenster oder Menü öffnest, sucht es höchstens einmal am Tag auf nsbmedia.ch nach Mitteilungen. Dieser Server erhält wie bei jeder Website deine IP-Adresse und den Namen der Datei, sonst nichts über dich. «Automatisch suchen» unter Updates schaltet beides aus.";
 "Finds and installs EyeDrop's updates." = "Sucht und installiert die Updates von EyeDrop.";
 "MIT License" = "MIT-Lizenz";
-"Restart" = "Neu starten";

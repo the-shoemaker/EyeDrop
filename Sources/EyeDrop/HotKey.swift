@@ -96,7 +96,8 @@ final class HotKeyManager {
     private func apply() {
         for ref in refs.values { UnregisterEventHotKey(ref) }
         refs.removeAll()
-        Settings.shared.hotKeyError = nil
+        var taken: Set<HotKeyAction> = []
+        defer { if Settings.shared.takenShortcuts != taken { Settings.shared.takenShortcuts = taken } }
         guard !suspended else { return }
         for action in HotKeyAction.allCases {
             guard let s = shortcuts[action] else { continue }
@@ -106,7 +107,7 @@ final class HotKeyManager {
             if status == noErr, let ref {
                 refs[action] = ref
             } else {
-                Settings.shared.hotKeyError = String(localized: "\(s.displayString) is already used by another app or shortcut. Choose a different one.")
+                taken.insert(action)
             }
         }
     }

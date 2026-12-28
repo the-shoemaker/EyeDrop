@@ -112,7 +112,8 @@ final class Settings: ObservableObject {
     @Published var shortcut: Shortcut? { didSet {
         d.set(shortcut.flatMap { try? JSONEncoder().encode($0) } ?? Data(), forKey: "shortcut")
     } }
-    @Published var hotKeyError: String?
+    /// Shortcuts that macOS or another app already has.
+    @Published var takenShortcuts: Set<HotKeyAction> = []
 
     @Published var showMenuBarIcon: Bool { didSet { d.set(showMenuBarIcon, forKey: "showMenuBarIcon") } }
     @Published var hasLaunchedBefore: Bool { didSet { d.set(hasLaunchedBefore, forKey: "hasLaunchedBefore") } }

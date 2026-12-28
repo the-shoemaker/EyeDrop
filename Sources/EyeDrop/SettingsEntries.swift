@@ -25,7 +25,7 @@ enum SettingsEntries {
             entry("Compare with last pick", page: "general", section: "Shortcut", also: "shortcut, hotkey, difference, delta e, Kurzbefehl, Unterschied", spot: "compare"),
             entry("Pick text and background", page: "general", section: "Shortcut", also: "shortcut, hotkey, contrast, Kurzbefehl, Kontrast", spot: "pickBoth"),
             entry("Pick a color now", page: "general", section: "Shortcut", also: "try, ausprobieren, testen", spot: "pickNow"),
-            entry("Open at login", page: "general", section: "Startup", also: "start automatically, autostart, launch at startup, boot, automatisch starten, Anmeldung, hochfahren", spot: "login"),
+            entry("Open at Login", page: "general", section: "Startup", also: "start automatically, autostart, launch at startup, boot, automatisch starten, Anmeldung, hochfahren", spot: "login"),
             entry("Show in menu bar", page: "general", section: "Startup", also: "menu bar icon, hide icon, status item, dock, Menüleiste, Symbol ausblenden", spot: "menuBar"),
             entry("Show Welcome Again", page: "general", section: "Startup", also: "introduction, tour, start, help, Einführung, Willkommen, Hilfe", spot: "welcome"),
         ] + picking
@@ -92,8 +92,8 @@ enum SettingsEntries {
             entry("Keep colors for", page: "history", section: "Options", also: "30 days, clear automatically, delete old colors, forever, history limit, 30 Tage, automatisch löschen, für immer, Limit", spot: "keepFor"),
             entry("Contrast", page: "contrast", also: "wcag, apca, readability, accessibility, contrast checker, Lesbarkeit, Barrierefreiheit"),
             entry("Permissions", page: "permissions", also: "access, privacy, allow, Rechte, Zugriff, erlauben"),
-            entry("Screen Recording", page: "permissions", also: "screen capture, permission, black, privacy, Bildschirm aufnehmen, schwarz, Rechte", spot: "screenRecording"),
-            entry("Accessibility", page: "permissions", also: "paste permission, privacy, Rechte, Einfügen erlauben", spot: "accessibility"),
+            entry("Screen Recording", page: "permissions", also: "screen capture, permission, black, privacy, Bildschirm aufnehmen, schwarz, Rechte", spot: "permission screen-recording"),
+            entry("Accessibility", page: "permissions", also: "paste permission, privacy, Rechte, Einfügen erlauben", spot: "permission accessibility"),
             entry("Restart EyeDrop", page: "permissions", also: "relaunch, check again, neu starten, erneut prüfen", spot: "restart"),
         ]
     }
@@ -112,6 +112,7 @@ enum SettingsEntries {
             entry("Privacy", "Datenschutz", page: "about/privacy", "data, tracking, analytics, Daten"),
             entry("Acknowledgements", "Mitwirkende und Lizenzen", page: "about/credits", "licenses, licences, open source, sparkle"),
             entry("Help and Feedback", "Hilfe und Feedback", "support, bug, problem, contact, issue, Fehler, Kontakt", spot: "support"),
+            entry("Website", "Website", "homepage, web page, nsbmedia, Webseite, Homepage", spot: "website"),
             entry("Source Code", "Quellcode", "github, repository", spot: "source"),
             entry("What’s New", "Was ist neu", "release notes, changelog, version history, Neuigkeiten, Versionen, Änderungen", spot: "news"),
         ]

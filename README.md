@@ -18,6 +18,7 @@
 
 <p align="center">
   <a href="../../releases/latest/download/EyeDrop.zip"><b>Download</b></a> ·
+  <a href="https://nsbmedia.ch/apps/eyedrop">Website</a> ·
   <a href="#install">Install</a> ·
   <a href="#picking">Picking</a> ·
   <a href="#history">History</a> ·
@@ -120,6 +121,7 @@ I tested ten known colors on a built-in display. Nine came back exactly, and pur
 - No accounts, no analytics, no tracking.
 - EyeDrop reads the screen only while the loupe is open. Those pictures are never saved or sent anywhere, and your history stays on your Mac.
 - It connects to GitHub to look for updates, and once a day at most to nsbmedia.ch to look for notices. That server receives your IP address and the name of the file, nothing else about you. Turning off "Check Automatically" under About stops both.
+- The full text is in the [privacy policy](https://nsbmedia.ch/datenschutz/eyedrop).
 
 ## Known limits
 

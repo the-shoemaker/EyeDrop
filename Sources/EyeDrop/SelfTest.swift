@@ -433,9 +433,15 @@ enum LoupeRender {
         guard let src = NSBitmapImageRep(data: (try? Data(contentsOf: URL(fileURLWithPath: source))) ?? Data())?.cgImage else { exit(2) }
         let d: CGFloat = 220, n = pixels | 1, ppp = d / CGFloat(n - 2)
         guard let crop = src.cropping(to: CGRect(x: cx - n / 2, y: cy - n / 2, width: n, height: n)) else { exit(2) }
-        guard let color = NSBitmapImageRep(cgImage: src).colorAt(x: cx, y: cy)?.usingColorSpace(.sRGB) else { exit(2) }
-        let ring = color.cgColor
-        let label = String(format: "#%02X%02X%02X", Int((color.redComponent * 255).rounded()), Int((color.greenComponent * 255).rounded()), Int((color.blueComponent * 255).rounded()))
+        // Not colorAt(x:y:): it reads the numbers as calibrated RGB, and the label then shows a different color.
+        var px: [UInt8] = [0, 0, 0, 0]
+        let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+        guard let one = src.cropping(to: CGRect(x: cx, y: cy, width: 1, height: 1)),
+              let ctx = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: srgb,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { exit(2) }
+        ctx.draw(one, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        let ring = CGColor(colorSpace: srgb, components: [CGFloat(px[0]) / 255, CGFloat(px[1]) / 255, CGFloat(px[2]) / 255, 1])!
+        let label = String(format: "#%02X%02X%02X", px[0], px[1], px[2])
         let w = PickerController.shared.loupeWindow
         w.sharingType = .readOnly
         w.configure(diameter: d, shape: Settings.shared.loupeShape)

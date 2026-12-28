@@ -25,11 +25,11 @@ struct AboutPage: View {
             .init("Your colors", "Your color history and settings stay on this Mac. You can clear the history or turn it off in the settings."),
             .init("What it connects to", "EyeDrop connects to two places. It looks for updates on GitHub and downloads them there. And when you open its window or menu, it looks for notices on nsbmedia.ch, once a day at most. That server receives your IP address and the name of the file, like with any website, and nothing else about you. “Check Automatically” under Updates turns both off."),
         ],
-        policy: nil,
+        policy: URL(string: "https://nsbmedia.ch/datenschutz/eyedrop"),
         credits: [
             .init("Sparkle", "Finds and installs EyeDrop's updates.", terms: "MIT License", url: URL(string: "https://sparkle-project.org"),
                   licence: Bundle.main.url(forResource: "Sparkle", withExtension: "txt", subdirectory: "Licenses").flatMap { try? String(contentsOf: $0, encoding: .utf8) }),
         ],
         releases: Release.all,
-        support: repository.appendingPathComponent("issues"), source: repository)
+        support: repository.appendingPathComponent("issues"), website: URL(string: "https://nsbmedia.ch/apps/eyedrop"), source: repository)
 }

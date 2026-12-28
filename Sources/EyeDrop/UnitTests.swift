@@ -169,7 +169,7 @@ enum UnitTests {
         check("German notes, and English where there are none", translated.map(\.headline) == ["Zwei Worte", "B", "A"] && translated.first?.fixed == ["Drei"] && translated.first?.new == [], "\(translated.map(\.headline))")
         try? FileManager.default.removeItem(at: rn)
         let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
-        check("Bundled notes cover this version", Release.all.first?.version == current && Release.all.first?.new.isEmpty == false, "\(Release.all.map(\.version))")
+        check("Bundled notes cover this version", Release.all.first?.version == current && Release.all.first.map { $0.new + $0.better + $0.fixed }?.isEmpty == false, "\(Release.all.map(\.version))")
 
         log += "\n\(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")\n"
         try? log.write(toFile: path, atomically: true, encoding: .utf8)
