@@ -26,6 +26,7 @@ open -g -n -W --env EYEDROP_PREFS_SUITE=eyedrop.test --env EYEDROP_HISTORY_FILE=
 ## Look
 
 - Settings pages are native grouped forms. The sidebar and About are drawn like viebTune's: grey icons, a soft neutral highlight, a width you can drag, a glow behind the icon. One plain list, no group titles.
+- About follows `references/app-settings.md` in the `apple-release` skill: two newest versions, "Quit EyeDrop" last in the links card, title bar clear at the top and fading in on scroll (`SoftBarScroll`).
 - No colored icon badges and no lines under the title bar.
 
 ## Releases

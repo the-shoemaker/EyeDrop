@@ -83,7 +83,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             host.sizingOptions = [.minSize, .maxSize]
             w.contentView = host
             w.center()
+            if UserDefaults.testSuite == nil { w.setFrameAutosaveName("SettingsWindow") }
             window = w
+            if let width = UserDefaults.app.object(forKey: "sidebarWidth") as? Double {
+                DispatchQueue.main.async { SidebarEdge.split(in: w)?.setPosition(width, ofDividerAt: 0) }
+            }
             edge.watch(w)
             // About's glow goes on under the title bar. With the bar's own background there'd be an edge.
             paneWatch = SettingsNavigation.shared.$pane.sink { [weak w] pane in
@@ -102,6 +106,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        if let window, let split = SidebarEdge.split(in: window), let side = split.arrangedSubviews.first, !split.isSubviewCollapsed(side) {
+            UserDefaults.app.set(Double(side.frame.width), forKey: "sidebarWidth")
+        }
         // Release the view tree: nothing of Settings stays alive while EyeDrop idles in the background.
         window?.contentView = nil
         window = nil
@@ -164,8 +171,8 @@ struct SettingsRoot: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(nsColor: .windowBackgroundColor))
             .modifier(SettingsScrollEdge())
-            // About has its name on the page, and its glow goes on under the title bar without an edge.
-            .navigationTitle(nav.pane == .about ? "" : nav.pane.title)
+            .navigationTitle(nav.pane.title)
+            // About fades its own bar in, so its glow reaches the top edge of the window.
             .toolbarBackground(nav.pane == .about ? .hidden : .visible, for: .windowToolbar)
         }
         .navigationSplitViewStyle(.balanced)

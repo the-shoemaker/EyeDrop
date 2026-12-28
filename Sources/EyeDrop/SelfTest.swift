@@ -112,6 +112,22 @@ enum SettingsSnapshot {
                 try? await Task.sleep(nanoseconds: 700_000_000)
                 await capture(name: section.rawValue, dir: dir)
             }
+            // About's title bar: just opened, scrolled, back at the top, after switching pages.
+            @MainActor func scrollAbout(to y: CGFloat) async {
+                @MainActor func all(_ v: NSView) -> [NSScrollView] { ((v as? NSScrollView).map { [$0] } ?? []) + v.subviews.flatMap(all) }
+                guard let root = SettingsWindowController.shared.currentWindow?.contentView,
+                      let page = all(root).filter({ $0.frame.width > 350 }).max(by: { $0.frame.width < $1.frame.width }) else { return }
+                page.contentView.scroll(to: NSPoint(x: 0, y: y - page.contentInsets.top)); page.reflectScrolledClipView(page.contentView)
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+            await scrollAbout(to: 330); await capture(name: "about-scrolled", dir: dir)
+            await scrollAbout(to: 0); await capture(name: "about-top-again", dir: dir)
+            await scrollAbout(to: 330)
+            SettingsWindowController.shared.show(section: .general); try? await Task.sleep(nanoseconds: 500_000_000)
+            await scrollAbout(to: 200); await capture(name: "general-scrolled", dir: dir)
+            SettingsWindowController.shared.show(section: .about); try? await Task.sleep(nanoseconds: 500_000_000)
+            await capture(name: "about-reopened", dir: dir)
+
             // The sidebar at its widest and narrowest, and how the double click brings it back.
             if let w = SettingsWindowController.shared.currentWindow, let split = SidebarEdge.split(in: w), let side = split.arrangedSubviews.first {
                 SettingsWindowController.shared.show(section: .loupe)

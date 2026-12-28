@@ -12,12 +12,28 @@ struct AboutPane: View {
     /// From the file: the running app's own icon image is only sharp at small sizes.
     private static let icon = Bundle.main.image(forResource: "AppIcon") ?? NSApp.applicationIconImage!
 
-    private enum Sheet: String, Identifiable { case privacy, licenses; var id: String { rawValue } }
-    @ViewState private var sheet: Sheet?
+    private enum Page: Hashable { case privacy, licenses, releases }
+    @ViewState private var path: [Page] = []
     @ObservedObject private var updater = Updater.shared
 
     var body: some View {
-        ScrollView {
+        NavigationStack(path: $path) {
+            main.navigationTitle("About").navigationDestination(for: Page.self) { page in
+                switch page {
+                case .privacy: TextPage(text: Self.privacy, monospaced: false).navigationTitle("Privacy")
+                case .licenses: TextPage(text: Self.licenses, monospaced: true).navigationTitle("Acknowledgements")
+                case .releases:
+                    SoftBarScroll {
+                        VStack(spacing: 14) { ForEach(Release.all) { ReleaseCard(release: $0) } }.modifier(AboutColumn())
+                    }
+                    .navigationTitle("Release Notes")
+                }
+            }
+        }
+    }
+
+    private var main: some View {
+        SoftBarScroll {
             VStack(spacing: 30) {
                 VStack(spacing: 5) {
                     Image(nsImage: Self.icon).resizable().interpolation(.high)
@@ -39,19 +55,16 @@ struct AboutPane: View {
 
                 VStack(alignment: .leading, spacing: 14) {
                     Text("What’s New").font(.system(size: 19, weight: .bold)).accessibilityAddTraits(.isHeader)
-                    ForEach(Release.all) { ReleaseCard(release: $0) }
+                    // Only the newest two here, so the page doesn't grow with every version.
+                    ForEach(Release.all.prefix(2)) { ReleaseCard(release: $0) }
+                    if Release.all.count > 2 {
+                        Button { path.append(.releases) } label: { row("All Release Notes", "clock.arrow.circlepath", "chevron.right") }
+                            .buttonStyle(.plain).modifier(AboutCard())
+                    }
                 }
             }
-            .frame(maxWidth: 540)
-            .padding(.horizontal, 24).padding(.top, 10).padding(.bottom, 34)
-            .frame(maxWidth: .infinity)
+            .modifier(AboutColumn())
             .background(alignment: .top) { glow }
-        }
-        .sheet(item: $sheet) { which in
-            switch which {
-            case .privacy: TextSheet(title: "Privacy", text: Self.privacy, monospaced: false)
-            case .licenses: TextSheet(title: "Acknowledgements", text: Self.licenses, monospaced: true)
-            }
         }
     }
 
@@ -85,13 +98,13 @@ struct AboutPane: View {
 
     private var links: some View {
         VStack(spacing: 0) {
-            Button { sheet = .privacy } label: { row("Privacy", "hand.raised", "chevron.right") }
+            Button { path.append(.privacy) } label: { row("Privacy", "hand.raised", "chevron.right") }
             divider
-            Button { sheet = .licenses } label: { row("Acknowledgements", "heart.text.square", "chevron.right") }
-            divider
-            Link(destination: Self.repository) { row("Source Code", "chevron.left.forwardslash.chevron.right", "arrow.up.right") }
+            Button { path.append(.licenses) } label: { row("Acknowledgements", "heart.text.square", "chevron.right") }
             divider
             Link(destination: Self.repository.appendingPathComponent("issues")) { row("Help and Feedback", "questionmark.bubble", "arrow.up.right") }
+            divider
+            Link(destination: Self.repository) { row("Source Code", "chevron.left.forwardslash.chevron.right", "arrow.up.right") }
             divider
             Button { NSApp.terminate(nil) } label: { row("Quit EyeDrop", "power", nil) }
         }
@@ -184,20 +197,63 @@ private struct ReleaseCard: View {
     }
 }
 
-private struct TextSheet: View {
-    let title: String, text: String, monospaced: Bool
-    @Environment(\.dismiss) private var dismiss
+private struct TextPage: View {
+    let text: String, monospaced: Bool
+    var body: some View {
+        SoftBarScroll {
+            Text(text).font(monospaced ? .system(size: 11, design: .monospaced) : .system(size: 14)).lineSpacing(monospaced ? 0 : 3.5)
+                .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                .padding(18).modifier(AboutCard()).modifier(AboutColumn())
+        }
+    }
+}
+
+private struct AboutColumn: ViewModifier {
+    func body(content: Content) -> some View {
+        content.frame(maxWidth: 540).padding(.horizontal, 24).padding(.top, 10).padding(.bottom, 34).frame(maxWidth: .infinity)
+    }
+}
+
+/// Scrolls under a title bar that is clear at the top of the page and fades in with the first points scrolled.
+/// The window's own title bar stays transparent meanwhile (see SettingsWindowController), because it can't fade.
+private struct SoftBarScroll<Content: View>: View {
+    @ViewBuilder let content: Content
+    @ViewState private var scrolled: CGFloat = 0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(title).font(.system(size: 17, weight: .semibold))
-            ScrollView {
-                Text(text).font(monospaced ? .system(size: 11, design: .monospaced) : .system(size: 13.5)).lineSpacing(monospaced ? 0 : 3)
-                    .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-            }
-            HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }
+        GeometryReader { outer in
+            ScrollView { content.modifier(ReadsScroll(top: outer.frame(in: .global).minY, scrolled: $scrolled)) }
+                .modifier(ReadsScrollGeometry(scrolled: $scrolled))
+                .overlay(alignment: .top) {
+                    Rectangle().fill(.bar)
+                        .overlay(alignment: .bottom) { Divider() }
+                        .frame(height: outer.safeAreaInsets.top)
+                        .offset(y: -outer.safeAreaInsets.top)
+                        .opacity(min(max(scrolled / 28, 0), 1))
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
         }
-        .padding(20)
-        .frame(width: 540, height: monospaced ? 460 : 310)
+    }
+}
+
+private struct ReadsScrollGeometry: ViewModifier {
+    @Binding var scrolled: CGFloat
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *) {
+            content.onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in scrolled = y }
+        } else { content }
+    }
+}
+
+/// macOS 14: where the content is, compared with where it starts.
+private struct ReadsScroll: ViewModifier {
+    let top: CGFloat
+    @Binding var scrolled: CGFloat
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *) { content } else {
+            content.background { GeometryReader { g in
+                Color.clear.onChange(of: g.frame(in: .global).minY) { _, y in scrolled = top - y }
+            } }
+        }
     }
 }
