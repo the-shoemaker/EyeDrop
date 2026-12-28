@@ -36,7 +36,7 @@ struct Shortcut: Codable, Equatable {
 
 enum KeyNames {
     static let special: [UInt16: String] = [
-        36: "↩", 48: "⇥", 49: "Space", 51: "⌫", 53: "⎋", 117: "⌦", 115: "↖", 119: "↘",
+        36: "↩", 48: "⇥", 49: String(localized: "Space"), 51: "⌫", 53: "⎋", 117: "⌦", 115: "↖", 119: "↘",
         116: "⇞", 121: "⇟", 123: "←", 124: "→", 125: "↓", 126: "↑", 76: "⌤",
         122: "F1", 120: "F2", 99: "F3", 118: "F4", 96: "F5", 97: "F6", 98: "F7", 100: "F8",
         101: "F9", 109: "F10", 103: "F11", 111: "F12", 105: "F13", 107: "F14", 113: "F15",
@@ -106,7 +106,7 @@ final class HotKeyManager {
             if status == noErr, let ref {
                 refs[action] = ref
             } else {
-                Settings.shared.hotKeyError = "\(s.displayString) is already used by another app or shortcut. Choose a different one."
+                Settings.shared.hotKeyError = String(localized: "\(s.displayString) is already used by another app or shortcut. Choose a different one.")
             }
         }
     }

@@ -18,29 +18,43 @@ open -g -n -W --env EYEDROP_PREFS_SUITE=eyedrop.test --env EYEDROP_HISTORY_FILE=
 ```
 
 - `--unit-tests <file>`
-- `--snapshot-settings <folder>`: every settings page and the floating window
-- `--render-loupe <image> <x> <y> <pixels across> <out.png>`: the loupe over a picture
+- `--snapshot-settings <folder>`: every settings page, the search, the sidebar sliding and the floating window. Also opens every search entry and reports the ones it can't reach in `log.txt`. More variables: `EYEDROP_LOOK=light` or `dark`, `EYEDROP_SMALL=1`, `EYEDROP_SIDEBAR=300` for the widest sidebar, `EYEDROP_MANY=1` for a long history, `EYEDROP_NOTES=<folder>` for other release notes.
+- Any of them in German: `-AppleLanguages "(de)"` at the end. Look at both languages at the smallest size.
+- `--record-sidebar <folder>`: every frame while the sidebar closes and opens, at the smallest and the usual window size. Look at them after each change to the settings window.
+- `--snapshot-screens <folder>`: welcome, permissions, update and news
+- `--render-loupe <image> <x> <y> <pixels across> <out.png>`: the loupe over a picture. `EYEDROP_SYMBOLS=snowflake,…` adds the signs in its label.
 - `--flow-tests`, `--test-arrows`, `--test-pick`, `--selftest`, `--snapshot-loupe`, `--snapshot-pill` use the real screen and move the pointer. Ask before running them.
 - `swift design/make-banner.swift build/icon-1024.png docs/images/banner.png` makes the README banner.
 
 ## Look
 
-- Settings pages are native grouped forms. The sidebar and About are drawn like viebTune's: grey icons, a soft neutral highlight, a width you can drag, a glow behind the icon. One plain list, no group titles.
-- About follows `references/app-settings.md` in the `apple-release` skill: two newest versions, "Quit EyeDrop" last in the links card, title bar clear at the top and fading in on scroll (`SoftBarScroll`).
+- Settings, search and About come from the library all apps share: `Sources/EyeDrop/Parts`, copied from the project `AppParts`. Never change these files here. Change them in `AppParts/Shared`, commit there, then run `./parts copy EyeDrop`. `./parts status` tells which copies are old.
+- One plain list in the sidebar, no group titles.
+- A setting is a normal row in a `PartCard`. It needs an entry in `SettingsEntries.swift` with words in both languages, and `.partSpot("…")` with the same name on its row.
+- A list that scrolls under something fixed runs out softly: `PartFadingScroll`.
+- No emojis or signs like them, SF Symbols instead.
 - No colored icon badges and no lines under the title bar.
+
+## Language and dates
+
+- Everything is in English and German, also menus, messages, search words and spoken labels. The English text in the code is the key, the German one is in `Resources/de.lproj`. Names of colors: `ColorNames.strings`. German with "du" and Swiss spelling (ss).
+- `Text("…")` finds the translation by itself, a plain String needs `String(localized: "…")`.
+- Dates and times only through `PartDate`.
+- `./parts words EyeDrop` and `./parts dates EyeDrop` in AppParts find what was forgotten.
 
 ## Releases
 
-- Use the `apple-release` skill for every release. macOS: GitHub, tag `vX.Y.Z`.
-- The version is in `Resources/Info.plist`. The build number is the commit count, set by `build.sh`.
-- Version history: a line in `release-notes/releases.txt` (`1.1.0 2027-01-15 Headline`) and `release-notes/<version>.md` with bullets under `### New`, `### Better` or `### Fixed`. The app, the update window and GitHub all show these.
+- Settings, About page and release notes in the app follow `references/app-settings.md` in the `apple-release` skill, like viebTune and viebView. Check its list after every change there.
+- Use the `apple-release` skill for every release. macOS: GitHub and Homebrew (cask `eyedrop` in `the-shoemaker/homebrew-tap`), tag `vX.Y.Z`.
+- The version is in `Resources/Info.plist`. The build number is the commit count, set by `build.sh`, and never lower than the newest release.
+- Version history: a line in `release-notes/releases.txt` (`1.1.0 2027-01-15 Headline`) and `release-notes/<version>.md` with bullets under `### New`, `### Better` or `### Fixed`. The app, the update window and GitHub all show these. German: the same files in `release-notes/de`.
 - Third number: fixes and polish. Second: new features. First: large redesign or breaking change.
 - After finishing work, compare with the last release tag. If a release is worthwhile, recommend it with version number and reason, then wait. Never raise the version, tag or publish without the user's OK.
 - "Just release the Mac version" means a quick macOS release with the third number raised.
 - All public texts: no em or en dashes, plain human wording, no advertising phrases. Details: "Writing" in the `apple-release` skill.
 - Sparkle: key account `ed25519`, feed `https://github.com/the-shoemaker/EyeDrop/releases/latest/download/appcast.xml`. Never change the key, bundle ID or feed address.
 
-## Privacy (the repo may become public)
+## Privacy (the repo is public)
 
 - No real names, emails, home paths, team IDs or signing identities in files, images or commits. Commits use the GitHub noreply identity set in this repo.
 - Captures must not show anybody's real screen, history or pointer.

@@ -6,10 +6,10 @@ enum ZoomModifier: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .none: return "Always"
-        case .option: return "While holding ⌥"
-        case .command: return "While holding ⌘"
-        case .control: return "While holding ⌃"
+        case .none: return String(localized: "Always")
+        case .option: return String(localized: "While holding ⌥")
+        case .command: return String(localized: "While holding ⌘")
+        case .control: return String(localized: "While holding ⌃")
         }
     }
     var flags: NSEvent.ModifierFlags {
@@ -49,9 +49,9 @@ enum HapticTicks: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .off: return "Off"
-        case .precision: return "While holding ⇧"
-        case .always: return "Always"
+        case .off: return String(localized: "Off")
+        case .precision: return String(localized: "While holding ⇧")
+        case .always: return String(localized: "Always")
         }
     }
 }
@@ -64,7 +64,7 @@ enum PasteMode: String, CaseIterable, Identifiable {
 enum LoupeShape: String, CaseIterable, Identifiable {
     case circle, squircle
     var id: String { rawValue }
-    var title: String { self == .circle ? "Circle" : "Squircle" }
+    var title: String { self == .circle ? String(localized: "Circle") : String(localized: "Squircle") }
 }
 
 /// Shared outline for the loupe: a circle, or an Apple-style squircle (superellipse).
@@ -90,9 +90,9 @@ enum SampleSize: Int, CaseIterable, Identifiable {
     var id: Int { rawValue }
     var title: String {
         switch self {
-        case .one: return "Single pixel"
-        case .three: return "3 × 3 average"
-        case .five: return "5 × 5 average"
+        case .one: return String(localized: "Single pixel")
+        case .three: return String(localized: "3 × 3 average")
+        case .five: return String(localized: "5 × 5 average")
         }
     }
 }
@@ -160,7 +160,8 @@ final class Settings: ObservableObject {
     @Published var compareShortcut: Shortcut? { didSet { d.set(compareShortcut.flatMap { try? JSONEncoder().encode($0) } ?? Data(), forKey: "compareShortcut") } }
     @Published var contrastShortcut: Shortcut? { didSet { d.set(contrastShortcut.flatMap { try? JSONEncoder().encode($0) } ?? Data(), forKey: "contrastShortcut") } }
     @Published var saveHistory: Bool { didSet { d.set(saveHistory, forKey: "saveHistory") } }
-    @Published var historyLimit: Int { didSet { d.set(historyLimit, forKey: "historyLimit"); Task { @MainActor in HistoryStore.shared.trim(); HistoryStore.shared.save() } } }
+    /// Days until a color that isn't pinned disappears. 0 keeps them all.
+    @Published var historyDays: Int { didSet { d.set(historyDays, forKey: "historyDays") } }
     @Published var showNameInLoupe: Bool { didSet { d.set(showNameInLoupe, forKey: "showNameInLoupe") } }
 
     private init() {
@@ -196,7 +197,7 @@ final class Settings: ObservableObject {
             "hapticTicks": HapticTicks.precision.rawValue,
             "smoothZoom": true,
             "saveHistory": true,
-            "historyLimit": 60,
+            "historyDays": 30,
             "showNameInLoupe": false,
         ])
         if let data = d.data(forKey: "shortcut") {
@@ -251,7 +252,7 @@ final class Settings: ObservableObject {
             contrastShortcut = nil
         }
         saveHistory = d.bool(forKey: "saveHistory")
-        historyLimit = d.integer(forKey: "historyLimit")
+        historyDays = d.integer(forKey: "historyDays")
         showNameInLoupe = d.bool(forKey: "showNameInLoupe")
     }
 

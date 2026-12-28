@@ -9,6 +9,8 @@ struct HistoryEntry: Codable, Identifiable, Hashable {
     /// What was copied at the time.
     var copied: String
     var pinned = false
+    /// Unpinning starts the clock anew, so an old color doesn't vanish at once.
+    var unpinned: Date?
 
     var color: PickedColor { HistoryEntry.colorCache.color(for: self) }
     var nsColor: NSColor { NSColor(srgbRed: r, green: g, blue: b, alpha: 1) }
@@ -71,6 +73,7 @@ final class HistoryStore: ObservableObject {
         } else {
             entries.insert(HistoryEntry(r: s.0, g: s.1, b: s.2, copied: copied), at: 0)
         }
+        expire()
         trim()
         selection = entries.first?.id
         save()
@@ -79,6 +82,7 @@ final class HistoryStore: ObservableObject {
     func togglePin(_ id: HistoryEntry.ID) {
         guard let i = entries.firstIndex(where: { $0.id == id }) else { return }
         entries[i].pinned.toggle()
+        entries[i].unpinned = entries[i].pinned ? nil : Date()
         save()
     }
 
@@ -95,7 +99,20 @@ final class HistoryStore: ObservableObject {
         save()
     }
 
-    func trim(limit: Int = Settings.shared.historyLimit) {
+    /// Colors that aren't pinned go after a while (30 days, unless changed in the settings). Runs at launch, with each pick
+    /// and when the history opens. Not when the setting changes, so a wrong choice there can still be taken back.
+    func expire(days: Int = Settings.shared.historyDays, now: Date = Date()) {
+        guard days > 0 else { return }
+        let oldest = now.addingTimeInterval(-Double(days) * 86400)
+        let kept = entries.filter { $0.pinned || max($0.date, $0.unpinned ?? .distantPast) >= oldest }
+        guard kept.count != entries.count else { return }
+        entries = kept
+        if !entries.contains(where: { $0.id == selection }) { selection = entries.first?.id }
+        save()
+    }
+
+    /// Only a safety net, so the file can't grow without end.
+    func trim(limit: Int = 1000) {
         let limit = max(limit, 1)
         var unpinned = 0
         entries = entries.filter { e in

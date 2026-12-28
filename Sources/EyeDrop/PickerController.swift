@@ -73,10 +73,10 @@ final class PickerController {
         guard isActive else { return }
         self.mode = mode
         pairStep = 0
-        if mode == .contrastPair { flash("Pick the text color", seconds: 1.6) }
+        if mode == .contrastPair { flash(String(localized: "Pick the text color"), seconds: 1.6) }
         if mode == .compare {
             compareReference = lastPicked ?? HistoryStore.shared.entries.first?.color
-            if compareReference == nil { self.mode = .copy; flash("Pick a color first, then compare", seconds: 1.6) }
+            if compareReference == nil { self.mode = .copy; flash(String(localized: "Pick a color first, then compare"), seconds: 1.6) }
         }
     }
 
@@ -92,7 +92,7 @@ final class PickerController {
         guard !isActive else { return }
         guard Permissions.screenRecording else {
             Permissions.requestScreenRecording()
-            SettingsWindowController.shared.show(section: .permissions)
+            SettingsWindowController.shared.show("permissions")
             return
         }
         isActive = true
@@ -153,10 +153,10 @@ final class PickerController {
                 guard isActive else { return }
                 cancel()
                 let alert = NSAlert()
-                alert.messageText = "EyeDrop can't capture the screen"
-                alert.informativeText = "Allow EyeDrop under System Settings → Privacy & Security → Screen & System Audio Recording, then try again.\n\n\(error.localizedDescription)"
-                alert.addButton(withTitle: "Open System Settings")
-                alert.addButton(withTitle: "Cancel")
+                alert.messageText = String(localized: "EyeDrop can't capture the screen")
+                alert.informativeText = String(localized: "Allow EyeDrop under System Settings → Privacy & Security → Screen & System Audio Recording, then try again.") + "\n\n" + error.localizedDescription
+                alert.addButton(withTitle: String(localized: "Open System Settings"))
+                alert.addButton(withTitle: String(localized: "Cancel"))
                 NSApp.activate(ignoringOtherApps: true)
                 if alert.runModal() == .alertFirstButtonReturn { Permissions.openScreenRecordingSettings() }
             }
@@ -200,7 +200,7 @@ final class PickerController {
                 ContrastModel.shared.set(.text, color)
                 pairStep = 1
                 if settings.playSound { SoundPlayer.play(settings.copySound, volume: 0.35) }
-                flash("Now pick the background", seconds: 1.6)
+                flash(String(localized: "Now pick the background"), seconds: 1.6)
             } else {
                 ContrastModel.shared.set(.background, color)
                 end(restoreFocus: false)
@@ -228,7 +228,7 @@ final class PickerController {
         if mode == .compare { compareReference = color }
         if settings.keepPickerOpen || keepOpenOverride {
             // Stay open for the next pick; confirm inside the loupe (a pill would sit under it).
-            flash("Copied \(format.isCompact ? text : format.title)")
+            flash(String(localized: "Copied \(format.isCompact ? text : format.title)"))
             return
         }
         let at = point ?? pos
@@ -278,12 +278,12 @@ final class PickerController {
     func toggleFreeze() {
         if frozen != nil {
             frozen = nil
-            flash("Live")
+            flash(String(localized: "Live"))
         } else {
             var f: [CGDirectDisplayID: CapturedFrame] = [:]
             for s in NSScreen.screens { if let fr = capture.frame(for: s.displayID) { f[s.displayID] = fr } }
             frozen = f
-            flash("Frozen · press F to resume", seconds: 1.4)
+            flash(String(localized: "Frozen · press F to resume"), seconds: 1.4)
         }
     }
 
@@ -508,7 +508,7 @@ final class PickerController {
         let color = PickedColor(components: result.rgb, source: colorSpace, space: settings.colorSpace)
         current = color
 
-        var label: String?
+        var label: String?, symbols: [String] = []
         if flashing {
             label = flashText
         } else if settings.showLabel || showBadge || mode != .copy {
@@ -526,14 +526,14 @@ final class PickerController {
                         text = String(format: "ΔE %.1f · %@ · ", dE, ColorDifference.verdict(dE)) + ColorFormat.hex.string(color)
                     }
                 case .contrastPair:
-                    text = (pairStep == 0 ? "Text: " : "Background: ") + ColorFormat.hex.string(color)
+                    text = (pairStep == 0 ? String(localized: "Text") : String(localized: "Background")) + ": " + ColorFormat.hex.string(color)
                 case .contrastSlot(let slot):
-                    text = (slot == .text ? "Text: " : "Background: ") + ColorFormat.hex.string(color)
+                    text = (slot == .text ? String(localized: "Text") : String(localized: "Background")) + ": " + ColorFormat.hex.string(color)
                 }
-                if settings.showNameInLoupe { text += " · " + color.name }
-                if frozen != nil { text = "❄︎ " + text }
+                if settings.showNameInLoupe { text += " · " + color.displayName }
+                if frozen != nil { symbols.append("snowflake") }
                 if settings.warnOutOfGamut && color.outOfGamut {
-                    text = "⚠︎ " + text
+                    symbols.insert("exclamationmark.triangle", at: 0)
                     // Show the exact wide-gamut value the clipped one stands in for.
                     if settings.colorSpace != .displayP3 && settings.colorSpace != .displayNative {
                         text += " · P3 " + ColorFormat.hex.string(color.inSpace(.displayP3))
@@ -555,13 +555,13 @@ final class PickerController {
                 c.setSelection(mine ? a.rect : nil)
                 c.setAreaChip(color: mine ? avg.displayColor : nil, text: mine ? chipText : nil, near: pos)
             }
-            label = "Average · " + fmt.string(avg)
+            label = String(localized: "Average") + " · " + fmt.string(avg)
         }
         // While selecting an area the loupe steps aside so the whole selection stays visible.
         let wantAlpha: CGFloat = areaDragging ? 0 : 1
         if loupeWindow.alphaValue != wantAlpha { loupeWindow.alphaValue = wantAlpha }
         loupeWindow.loupe.update(image: result.image, n: n, ppp: ppp, sample: sample, showGrid: settings.showGrid,
-                                 ringColor: ring, compareColor: mode == .compare ? compareReference?.displayColor : nil, label: label)
+                                 ringColor: ring, compareColor: mode == .compare ? compareReference?.displayColor : nil, symbols: symbols, label: label)
     }
 
     /// A light trackpad tick each time the loupe lands on a new pixel (Force Touch trackpads only).

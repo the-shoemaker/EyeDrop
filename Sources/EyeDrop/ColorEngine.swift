@@ -11,22 +11,22 @@ enum OutputColorSpace: String, CaseIterable, Identifiable {
         case .displayP3: return "Display P3"
         case .adobeRGB: return "Adobe RGB (1998)"
         case .rec2020: return "Rec. 2020"
-        case .displayNative: return "Display native (no conversion)"
+        case .displayNative: return String(localized: "Display native (no conversion)")
         }
     }
 
     var detail: String {
         switch self {
         case .sRGB:
-            return "The standard for the web, CSS hex colors, and most design tools. Pixels are converted from your display's color profile, so the hex you copy is exactly the color that renders on screen."
+            return String(localized: "The standard for the web, CSS hex colors, and most design tools. Pixels are converted from your display's color profile, so the hex you copy is exactly the color that renders on screen.")
         case .displayP3:
-            return "Wide gamut used by Apple devices. Use it when your design file or code is set up for P3 (e.g. Figma P3 documents, iOS asset catalogs)."
+            return String(localized: "Wide gamut used by Apple devices. Use it when your design file or code is set up for P3 (e.g. Figma P3 documents, iOS asset catalogs).")
         case .adobeRGB:
-            return "Wide gamut common in photography and print workflows."
+            return String(localized: "Wide gamut common in photography and print workflows.")
         case .rec2020:
-            return "Very wide gamut used for HDR video."
+            return String(localized: "Very wide gamut used for HDR video.")
         case .displayNative:
-            return "The raw values in the display framebuffer, tagged with your display's profile. They only mean the same color on this exact display; use for debugging."
+            return String(localized: "The raw values in the display framebuffer, tagged with your display's profile. They only mean the same color on this exact display; use for debugging.")
         }
     }
 
@@ -127,7 +127,7 @@ enum ColorFormat: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .hex: return "HEX"
-        case .hexPlain: return "HEX without #"
+        case .hexPlain: return String(localized: "HEX without #")
         case .rgb: return "CSS rgb()"
         case .hsl: return "CSS hsl()"
         case .hsb: return "HSB"
@@ -139,8 +139,8 @@ enum ColorFormat: String, CaseIterable, Identifiable {
         case .swiftUI: return "SwiftUI Color"
         case .nsColor: return "NSColor"
         case .uiColor: return "UIColor"
-        case .floats: return "Float components"
-        case .rgbValues: return "RGB values"
+        case .floats: return String(localized: "Float components")
+        case .rgbValues: return String(localized: "RGB values")
         }
     }
 

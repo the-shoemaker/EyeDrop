@@ -24,7 +24,7 @@ struct FormatID: Hashable, Codable, RawRepresentable {
 
     var title: String {
         if let b = builtin { return b.title }
-        if let c = custom { return c.name.isEmpty ? "Untitled format" : c.name }
+        if let c = custom { return c.name.isEmpty ? String(localized: "Untitled format") : c.name }
         return ColorFormat.hex.title
     }
 
@@ -54,15 +54,15 @@ struct CustomFormat: Codable, Identifiable, Hashable {
 
     static let tokens: [(String, String)] = [
         ("{hex}", "3b82f6"), ("{HEX}", "3B82F6"),
-        ("{r} {g} {b}", "0 to 255"), ("{rf} {gf} {bf}", "0 to 1"),
-        ("{h} {s} {l}", "HSL"), ("{name}", "nearest color name"),
+        ("{r} {g} {b}", String(localized: "0 to 255")), ("{rf} {gf} {bf}", String(localized: "0 to 1")),
+        ("{h} {s} {l}", "HSL"), ("{name}", String(localized: "nearest color name")),
     ]
 
     static let examples: [CustomFormat] = [
         CustomFormat(name: "Flutter", template: "Color(0xFF{HEX})"),
-        CustomFormat(name: "Tailwind arbitrary", template: "bg-[#{hex}]"),
+        CustomFormat(name: String(localized: "Tailwind arbitrary"), template: "bg-[#{hex}]"),
         CustomFormat(name: "Android XML", template: "<color name=\"color\">#{HEX}</color>"),
-        CustomFormat(name: "CSS variable", template: "--color: #{hex};"),
+        CustomFormat(name: String(localized: "CSS variable"), template: "--color: #{hex};"),
     ]
 
     static func render(_ template: String, _ c: PickedColor) -> String {
@@ -100,7 +100,10 @@ extension PickedColor {
         PickedColor(components: c, source: CGColorSpace(name: CGColorSpace.extendedSRGB)!, space: space)
     }
 
+    /// The CSS name, for code and templates.
     var name: String { ColorNames.name(for: self) }
+    /// The name people read.
+    var displayName: String { Bundle.main.localizedString(forKey: name, value: name, table: "ColorNames") }
 }
 
 // MARK: - Color names (CSS named colors, nearest in OKLab)
@@ -141,6 +144,7 @@ enum ColorNames {
         ("Yellow", 0xFFFF00), ("Yellow Green", 0x9ACD32),
     ]
 
+    static var all: [String] { table.map(\.0) }
     private static let labs: [(String, (Double, Double, Double))] = table.map { name, hex in
         let r = Double((hex >> 16) & 0xFF) / 255, g = Double((hex >> 8) & 0xFF) / 255, b = Double(hex & 0xFF) / 255
         return (name, oklab(r, g, b))
@@ -209,28 +213,31 @@ enum Contrast {
     }
 
     struct Rating {
-        let label: String
+        let level: String, isLarge: Bool
         let threshold: Double
         let passes: Bool
+        var label: String { isLarge ? String(localized: "\(level) Large") : level }
+        /// For VoiceOver, which can't see the sign.
+        var spoken: String { passes ? String(localized: "\(label) passes") : String(localized: "\(label) fails") }
     }
 
     static func wcagRatings(_ ratio: Double) -> [Rating] {
-        [Rating(label: "AA", threshold: 4.5, passes: ratio >= 4.5),
-         Rating(label: "AA Large", threshold: 3, passes: ratio >= 3),
-         Rating(label: "AAA", threshold: 7, passes: ratio >= 7),
-         Rating(label: "AAA Large", threshold: 4.5, passes: ratio >= 4.5)]
+        [Rating(level: "AA", isLarge: false, threshold: 4.5, passes: ratio >= 4.5),
+         Rating(level: "AA", isLarge: true, threshold: 3, passes: ratio >= 3),
+         Rating(level: "AAA", isLarge: false, threshold: 7, passes: ratio >= 7),
+         Rating(level: "AAA", isLarge: true, threshold: 4.5, passes: ratio >= 4.5)]
     }
 
     /// What an APCA Lc value is good for (from the APCA readability guidance).
     static func apcaUse(_ lc: Double) -> String {
         switch abs(lc) {
-        case 90...: return "Great for any text"
-        case 75..<90: return "Body text"
-        case 60..<75: return "Content text, 16 pt+"
-        case 45..<60: return "Large text and headlines"
-        case 30..<45: return "Large bold text, UI elements"
-        case 15..<30: return "Non-text only"
-        default: return "Not readable"
+        case 90...: return String(localized: "Great for any text")
+        case 75..<90: return String(localized: "Body text")
+        case 60..<75: return String(localized: "Content text, 16 pt+")
+        case 45..<60: return String(localized: "Large text and headlines")
+        case 30..<45: return String(localized: "Large bold text, UI elements")
+        case 15..<30: return String(localized: "Non-text only")
+        default: return String(localized: "Not readable")
         }
     }
 }
@@ -282,12 +289,12 @@ enum ColorDifference {
 
     static func verdict(_ dE: Double) -> String {
         switch dE {
-        case ..<0.5: return "Identical"
-        case ..<1: return "Practically identical"
-        case ..<2.3: return "Barely visible"
-        case ..<5: return "Noticeable side by side"
-        case ..<10: return "Clearly different"
-        default: return "Very different"
+        case ..<0.5: return String(localized: "Identical")
+        case ..<1: return String(localized: "Practically identical")
+        case ..<2.3: return String(localized: "Barely visible")
+        case ..<5: return String(localized: "Noticeable side by side")
+        case ..<10: return String(localized: "Clearly different")
+        default: return String(localized: "Very different")
         }
     }
 }

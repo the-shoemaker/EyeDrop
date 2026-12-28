@@ -5,10 +5,10 @@ enum CopySound: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .drop: "Drop"
-        case .pop: "Pop"
-        case .tink: "Tink"
-        case .bottle: "Bottle"
+        case .drop: String(localized: "Drop")
+        case .pop: String(localized: "Pop")
+        case .tink: String(localized: "Tink")
+        case .bottle: String(localized: "Bottle")
         }
     }
 }

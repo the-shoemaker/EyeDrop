@@ -53,6 +53,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             UnitTests.run(path: args[i + 1])
             return
         }
+        if let i = args.firstIndex(of: "--snapshot-screens"), i + 1 < args.count {
+            ScreensSnapshot.run(dir: args[i + 1])
+            return
+        }
+        if let i = args.firstIndex(of: "--record-sidebar"), i + 1 < args.count {
+            SidebarRecording.run(dir: args[i + 1])
+            return
+        }
         if let i = args.firstIndex(of: "--snapshot-app"), i + 2 < args.count {
             AppWindowSnapshot.run(app: args[i + 1], path: args[i + 2])
             return
@@ -78,14 +86,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         if let i = args.firstIndex(of: "--snapshot-settings"), i + 1 < args.count {
-            SettingsSnapshot.run(dir: args[i + 1], collapsed: true)
+            SettingsSnapshot.run(dir: args[i + 1])
             return
         }
+        HistoryStore.shared.expire()
         if CommandLine.arguments.contains("--pick") {
             PickerController.shared.begin()
-        } else if !Settings.shared.hasLaunchedBefore || CommandLine.arguments.contains("--settings") {
+        } else if !Settings.shared.hasLaunchedBefore {
+            // Every version so far has saved this at its first start, so nobody who knows EyeDrop gets the welcome.
             Settings.shared.hasLaunchedBefore = true
-            SettingsWindowController.shared.show()
+            Screens.shared.start(isNewUser: true) { SettingsWindowController.shared.show() }
+        } else {
+            Screens.shared.start(isNewUser: false)
+            if CommandLine.arguments.contains("--settings") { SettingsWindowController.shared.show() }
         }
     }
 
@@ -119,39 +132,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Menus
 
+    /// ⌘F and ⌃⌘S, search and sidebar of the settings, belong to the settings window itself.
     private func buildMainMenu() {
         let main = NSMenu()
         let appItem = NSMenuItem()
         main.addItem(appItem)
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "About EyeDrop", action: #selector(showAbout), keyEquivalent: "")
-        appMenu.addItem(withTitle: "Check for Updates…", action: #selector(Updater.checkForUpdates), keyEquivalent: "").target = Updater.shared
+        appMenu.addItem(withTitle: String(localized: "About EyeDrop"), action: #selector(showAbout), keyEquivalent: "")
+        appMenu.addItem(withTitle: String(localized: "Check for Updates…"), action: #selector(Updater.checkForUpdates), keyEquivalent: "").target = Updater.shared
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
+        appMenu.addItem(withTitle: String(localized: "Settings…"), action: #selector(showSettings), keyEquivalent: ",")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Quit EyeDrop", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: String(localized: "Quit EyeDrop"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
 
         let editItem = NSMenuItem()
         main.addItem(editItem)
-        let edit = NSMenu(title: "Edit")
-        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let edit = NSMenu(title: String(localized: "Edit"))
+        edit.addItem(withTitle: String(localized: "Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: String(localized: "Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: String(localized: "Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: String(localized: "Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editItem.submenu = edit
 
         let windowItem = NSMenuItem()
         main.addItem(windowItem)
-        let window = NSMenu(title: "Window")
-        window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        let window = NSMenu(title: String(localized: "Window"))
+        window.addItem(withTitle: String(localized: "Close"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        window.addItem(withTitle: String(localized: "Minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         windowItem.submenu = window
 
         NSApp.mainMenu = main
     }
 
-    @objc func showAbout() { SettingsWindowController.shared.show(section: .about) }
+    @objc func showAbout() { SettingsWindowController.shared.show("about") }
     @objc func showSettings() { SettingsWindowController.shared.show() }
     @objc func pickColor() {
         // Let the menu finish closing first.

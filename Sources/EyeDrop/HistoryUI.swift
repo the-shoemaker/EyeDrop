@@ -6,7 +6,7 @@ private typealias ViewState<Value> = SwiftUI.State<Value>
 enum HistoryTab: String, CaseIterable, Identifiable {
     case recent, contrast
     var id: String { rawValue }
-    var title: String { self == .recent ? "Recent" : "Contrast" }
+    var title: String { self == .recent ? String(localized: "Recent") : String(localized: "Contrast") }
 }
 
 @MainActor
@@ -20,6 +20,7 @@ final class HistoryNavigation: ObservableObject {
 @MainActor
 enum HistoryPresenter {
     static func show(tab: HistoryTab? = nil) {
+        HistoryStore.shared.expire()
         if let tab { HistoryNavigation.shared.tab = tab }
         if StatusItemController.shared.isVisible {
             StatusItemController.shared.showPopover()
@@ -65,12 +66,12 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     @objc private func clicked(_ sender: NSStatusBarButton) {
         if NSApp.currentEvent?.type == .rightMouseUp {
             let menu = NSMenu()
-            menu.addItem(withTitle: "Pick Color", action: #selector(pick), keyEquivalent: "").target = self
-            menu.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target = self
-            let update = Updater.shared.availableVersion.map { "Update to \($0)…" } ?? "Check for Updates…"
+            menu.addItem(withTitle: String(localized: "Pick Color"), action: #selector(pick), keyEquivalent: "").target = self
+            menu.addItem(withTitle: String(localized: "Settings…"), action: #selector(settings), keyEquivalent: ",").target = self
+            let update = Updater.shared.availableVersion.map { String(localized: "Update to \($0)…") } ?? String(localized: "Check for Updates…")
             menu.addItem(withTitle: update, action: #selector(Updater.checkForUpdates), keyEquivalent: "").target = Updater.shared
             menu.addItem(.separator())
-            menu.addItem(withTitle: "Quit EyeDrop", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+            menu.addItem(withTitle: String(localized: "Quit EyeDrop"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
             item?.menu = menu
             item?.button?.performClick(nil)
             item?.menu = nil
@@ -94,6 +95,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         }
         NSApp.activate(ignoringOtherApps: true)
         popover?.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        Screens.shared.check()
     }
 
     func closePopover() { popover?.performClose(nil) }
@@ -133,6 +135,7 @@ final class FloatingHistoryPanel: NSObject, NSWindowDelegate {
             panel = p
         }
         panel?.present()
+        Screens.shared.check()
         // SwiftUI settles the final size a moment later; keep the whole window on screen.
         DispatchQueue.main.async { self.keepOnScreen() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.keepOnScreen() }
@@ -286,7 +289,7 @@ struct ColorHero: View {
                 .fill(LinearGradient(colors: [.white.opacity(0.10), .clear], startPoint: .top, endPoint: .center))
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(color.name).font(.system(size: height > 100 ? 20 : 15, weight: .semibold))
+                    Text(color.displayName).font(.system(size: height > 100 ? 20 : 15, weight: .semibold))
                     Text(Settings.shared.primaryFormat.resolved.string(color))
                         .font(.system(size: height > 100 ? 13 : 12, weight: .medium, design: .monospaced))
                         .opacity(0.8)
@@ -376,22 +379,21 @@ struct OnColorCopyButton: View {
     }
 }
 
-/// One format and its value, with a copy button that confirms.
+/// One format and its value, with a copy button that confirms. A row on a card.
 struct FormatValueRow: View {
     let format: FormatID
     let color: PickedColor
-    var labelWidth: CGFloat = 118
     @StateObject private var flash = CopyFlash()
 
     var body: some View {
         let value = format.string(color)
         HStack(spacing: 10) {
-            Text(format.title).foregroundStyle(.secondary).lineLimit(1).frame(width: labelWidth, alignment: .leading)
-            Text(value).font(.system(.callout, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+            Text(format.title).lineLimit(1).truncationMode(.middle).frame(width: 152, alignment: .leading)
+            Text(value).font(.system(.callout, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 .textSelection(.enabled)
-            Spacer(minLength: 8)
+            Spacer(minLength: 0)
             if flash.copied {
-                Text("Copied").font(.caption.weight(.semibold)).foregroundStyle(.green)
+                Text("Copied").font(.caption.weight(.semibold)).foregroundStyle(.green).fixedSize()
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
             Button {
@@ -401,10 +403,8 @@ struct FormatValueRow: View {
                 CopyFeedbackIcon(copied: flash.copied)
             }
             .buttonStyle(.borderless)
-            .help("Copy")
+            .help("Copy").accessibilityLabel("Copy")
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(Color.green.opacity(flash.copied ? 0.08 : 0))
     }
 }
 
@@ -433,7 +433,7 @@ struct HistoryContextMenu: View {
         Button("Use as Text Color") { ContrastModel.shared.set(.text, entry.color); HistoryNavigation.shared.tab = .contrast }
         Button("Use as Background") { ContrastModel.shared.set(.background, entry.color); HistoryNavigation.shared.tab = .contrast }
         Divider()
-        Button(entry.pinned ? "Unpin" : "Pin") { HistoryStore.shared.togglePin(entry.id) }
+        Button(entry.pinned ? String(localized: "Unpin") : String(localized: "Pin")) { HistoryStore.shared.togglePin(entry.id) }
         Button("Delete", role: .destructive) { HistoryStore.shared.remove(entry.id) }
     }
 }
@@ -448,69 +448,66 @@ struct ContrastView: View {
         let ratio = model.ratio
         let lc = model.apca
         VStack(spacing: 14) {
-            // Wells
-            HStack(spacing: 8) {
-                ContrastWell(title: "Text", slot: .text, onPick: onPick)
-                Button { withAnimation(.snappy(duration: 0.2)) { model.swap() } } label: {
-                    Image(systemName: "arrow.left.arrow.right")
+            VStack(spacing: 14) {
+                // Side by side if there's room.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .bottom, spacing: 8) { text; swap.padding(.bottom, 6); background }
+                    VStack(alignment: .leading, spacing: 10) { text; background; swap }
                 }
-                .buttonStyle(.borderless)
-                .help("Swap")
-                ContrastWell(title: "Background", slot: .background, onPick: onPick)
+                // Live preview
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: "Aa").font(.system(size: 44, weight: .semibold))
+                    Text("The quick brown fox jumps over the lazy dog.").font(.system(size: 14))
+                    Text("Small print, 11 pt").font(.system(size: 11))
+                }
+                .foregroundStyle(model.textColor.swiftUIColor)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(18)
+                .background(model.backgroundColor.swiftUIColor, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
             }
+            .padding(PartStyle.inset).partCard()
 
-            // Live preview
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Aa").font(.system(size: 44, weight: .semibold))
-                Text("The quick brown fox jumps over the lazy dog.").font(.system(size: 14))
-                Text("Small print, 11 pt").font(.system(size: 11))
-            }
-            .foregroundStyle(model.textColor.swiftUIColor)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(18)
-            .background(model.backgroundColor.swiftUIColor, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
-
-            // Scores
-            HStack(alignment: .top, spacing: 10) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("WCAG 2").font(.caption).foregroundStyle(.secondary)
-                    Text(String(format: "%.2f : 1", ratio)).font(.system(size: 26, weight: .semibold, design: .rounded)).monospacedDigit()
-                    let ratings = Contrast.wcagRatings(ratio)
-                    LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], alignment: .leading, spacing: 4) {
-                        ForEach(ratings, id: \.label) { r in
-                            Label(r.label, systemImage: r.passes ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                .font(.caption)
+            HStack(alignment: .top, spacing: 14) {
+                score("WCAG 2", String(format: "%.2f : 1", ratio)) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), alignment: .leading)], alignment: .leading, spacing: 4) {
+                        ForEach(Contrast.wcagRatings(ratio), id: \.label) { r in
+                            Label(r.label, systemImage: r.passes ? "checkmark.circle.fill" : "xmark.circle.fill").font(.partSmall)
                                 .foregroundStyle(r.passes ? Color.green : Color.red)
+                                .accessibilityLabel(r.spoken)
                         }
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(10)
-                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator.opacity(0.45)))
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("APCA").font(.caption).foregroundStyle(.secondary)
-                    Text(String(format: "Lc %.1f", lc)).font(.system(size: 26, weight: .semibold, design: .rounded)).monospacedDigit()
-                    Text(Contrast.apcaUse(lc)).font(.caption)
+                score("APCA", String(format: "Lc %.1f", lc)) {
+                    Text(Contrast.apcaUse(lc)).font(.partSmall).fixedSize(horizontal: false, vertical: true)
                         .foregroundStyle(abs(lc) >= 60 ? Color.green : abs(lc) >= 45 ? Color.orange : Color.red)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(10)
-                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator.opacity(0.45)))
             }
+            .fixedSize(horizontal: false, vertical: true)
 
             Button {
                 onPick()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { PickerController.shared.begin(mode: .contrastPair) }
             } label: {
-                Label("Pick Text and Background", systemImage: "eyedropper.full")
-                    .frame(maxWidth: .infinity)
+                Label("Pick text and background", systemImage: "eyedropper.full").frame(maxWidth: .infinity)
             }
             .controlSize(.large)
         }
+    }
+
+    private var text: some View { ContrastWell(title: String(localized: "Text"), slot: .text, onPick: onPick) }
+    private var background: some View { ContrastWell(title: String(localized: "Background"), slot: .background, onPick: onPick) }
+    private var swap: some View {
+        Button { withAnimation(.snappy(duration: 0.2)) { model.swap() } } label: { Image(systemName: "arrow.left.arrow.right") }
+            .buttonStyle(.borderless).help("Swap").accessibilityLabel("Swap")
+    }
+    private func score(_ title: String, _ value: String, @ViewBuilder _ more: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.partSmall).foregroundStyle(.secondary)
+            Text(value).font(.system(size: 26, weight: .semibold, design: .rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+            more()
+        }
+        .padding(PartStyle.inset).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).partCard()
     }
 }
 
@@ -533,7 +530,7 @@ struct ContrastWell: View {
                     .frame(width: compact ? 22 : 30, height: compact ? 22 : 30)
                     .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.primary.opacity(0.15)))
                 Group {
-                    if compact { TextField("#000000", text: $draft).textFieldStyle(.plain) } else { TextField("#000000", text: $draft).textFieldStyle(.roundedBorder).frame(minWidth: 70) }
+                    if compact { TextField(text: $draft, prompt: Text(verbatim: "#000000")) { Text(title) }.textFieldStyle(.plain) } else { TextField(text: $draft, prompt: Text(verbatim: "#000000")) { Text(title) }.textFieldStyle(.roundedBorder).frame(minWidth: 70) }
                 }
                 .font(.system(.callout, design: .monospaced))
                 .onSubmit { apply() }
@@ -545,7 +542,7 @@ struct ContrastWell: View {
                     if !store.entries.isEmpty {
                         Divider()
                         ForEach(store.entries.prefix(12)) { e in
-                            Button("\(ColorFormat.hex.string(e.color))  \(e.color.name)") { model.set(slot, e.color) }
+                            Button("\(ColorFormat.hex.string(e.color))  \(e.color.displayName)") { model.set(slot, e.color) }
                         }
                     }
                 } label: { Image(systemName: "eyedropper") }
@@ -569,186 +566,200 @@ struct ContrastWell: View {
 
 // MARK: - Settings: History page
 
-struct HistoryPane: View {
+/// The swatches of both history pages, on one card.
+private struct SwatchGrid: View {
+    let entries: [HistoryEntry]
     @ObservedObject private var store = HistoryStore.shared
-    @ObservedObject private var s = Settings.shared
-    @ViewState private var pinnedOnly = false
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 58, maximum: 64), spacing: 8)], spacing: 8) {
+            ForEach(entries) { e in
+                Swatch(entry: e, size: 52, radius: 12, selected: e.id == store.selected?.id,
+                       onSelect: { store.selection = e.id },
+                       onDelete: { withAnimation(.snappy(duration: 0.2)) { store.remove(e.id) } })
+                    .contextMenu { HistoryContextMenu(entry: e) }
+            }
+        }
+        .padding(12).partCard()
+    }
+
+    /// How many the grid puts into a row: 58 pt each, 8 between them, 12 at both sides.
+    static func columns(in width: CGFloat) -> Int { width > 0 ? max(1, Int((width - 24 + 8) / 66)) : 8 }
+}
+
+/// How many colors there are, all or only pinned ones, and clearing them.
+private struct HistoryControls: View {
+    @Binding var pinnedOnly: Bool
+    @ObservedObject private var store = HistoryStore.shared
     @ViewState private var confirmClear = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if let entry = store.selected {
-                    hero(entry)
+        // Side by side if there's room.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { count; Spacer(minLength: 12); choice; clear }
+            VStack(alignment: .leading, spacing: 8) { count; HStack(spacing: 8) { choice; clear } }
+        }
+        .padding(.leading, PartStyle.inset)
+    }
+    private var count: some View {
+        HStack(spacing: 8) {
+            Text("Colors").font(.headline).accessibilityAddTraits(.isHeader)
+            Text(verbatim: "\(pinnedOnly ? store.entries.filter(\.pinned).count : store.entries.count)").foregroundStyle(.secondary).monospacedDigit()
+        }
+        .fixedSize()
+    }
+    private var choice: some View {
+        Picker("Colors", selection: $pinnedOnly) {
+            Text("All").tag(false)
+            Text("Pinned").tag(true)
+        }
+        .pickerStyle(.segmented).labelsHidden().fixedSize()
+    }
+    private var clear: some View {
+        Button("Clear…") { confirmClear = true }.fixedSize()
+            .disabled(store.entries.allSatisfy(\.pinned))
+            .confirmationDialog("Clear history?", isPresented: $confirmClear) {
+                Button("Clear History", role: .destructive) { store.clearUnpinned() }
+            } message: { Text("Pinned colors are kept.") }
+    }
+}
+
+struct HistoryPage: View {
+    @ObservedObject private var store = HistoryStore.shared
+    @ObservedObject private var s = Settings.shared
+    @ViewState private var pinnedOnly = false
+    @ViewState private var width: CGFloat = 0
+    @EnvironmentObject private var nav: PartNav
+    /// More than this, and the rest is on a page of its own.
+    private static let rows = 3
+
+    var body: some View {
+        let entries = pinnedOnly ? store.entries.filter(\.pinned) : store.entries
+        let room = SwatchGrid.columns(in: width) * Self.rows
+        PartPage("History") {
+            if let entry = store.selected { hero(entry) }
+            VStack(alignment: .leading, spacing: 10) {
+                HistoryControls(pinnedOnly: $pinnedOnly).partSpot("colors")
+                if entries.isEmpty { EmptyHistory().partCard() } else {
+                    SwatchGrid(entries: Array(entries.prefix(room))).onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Click to inspect, double-click to copy, point at one to remove it, right-click for more.").font(.partSmall).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 12)
+                        if entries.count > room { Button("Show All \(entries.count)") { nav.open("history/all") }.fixedSize() }
+                    }
+                    .padding(.leading, PartStyle.inset)
                 }
-                grid
-                if let entry = store.selected {
-                    detail(entry)
-                }
-                options
             }
-            .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 24)
+            if let entry = store.selected { details(entry) }
+            PartCard("Options") {
+                Toggle("Save picked colors", isOn: $s.saveHistory).partSpot("saveHistory")
+                PartPicker("Keep colors for", note: "Pinned colors stay until you remove them.", selection: $s.historyDays) {
+                    Text("7 days").tag(7)
+                    Text("30 days").tag(30)
+                    Text("90 days").tag(90)
+                    Text("1 year").tag(365)
+                    Divider()
+                    Text("Forever").tag(0)
+                }
+                .disabled(!s.saveHistory).partSpot("keepFor")
+            }
         }
     }
 
     private func hero(_ entry: HistoryEntry) -> some View {
         let color = entry.color
         return ColorHero(color: color, height: 140, trailing: AnyView(HStack(spacing: 8) {
-            OnColorButton(symbol: entry.pinned ? "pin.slash" : "pin", help: entry.pinned ? "Unpin" : "Pin", color: color) { store.togglePin(entry.id) }
+            OnColorButton(symbol: entry.pinned ? "pin.slash" : "pin", help: entry.pinned ? String(localized: "Unpin") : String(localized: "Pin"), color: color) { store.togglePin(entry.id) }
             OnColorCopyButton(text: { Settings.shared.primaryFormat.resolved.string(color) }, color: color)
-            OnColorButton(symbol: "trash", help: "Delete", color: color) { store.remove(entry.id) }
+            OnColorButton(symbol: "trash", help: String(localized: "Delete"), color: color) { store.remove(entry.id) }
         }))
     }
 
-    private func detail(_ entry: HistoryEntry) -> some View {
+    @ViewBuilder private func details(_ entry: HistoryEntry) -> some View {
         let color = entry.color
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("Details").font(.callout.weight(.semibold))
-
-            HStack(spacing: 10) {
-                contrastChip(color, on: (1, 1, 1), label: "On white")
-                contrastChip(color, on: (0, 0, 0), label: "On black")
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Picked").font(.caption).foregroundStyle(.secondary)
-                    Text(entry.date, format: .dateTime.day().month().hour().minute()).font(.callout)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(10)
-                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator.opacity(0.45)))
-            }
-
-            VStack(spacing: 0) {
-                let formats = ColorActions.formats()
-                ForEach(Array(formats.enumerated()), id: \.element) { i, f in
-                    FormatValueRow(format: f, color: color)
-                    if i < formats.count - 1 { Divider().padding(.leading, 12) }
-                }
-            }
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator.opacity(0.45)))
+        PartCard("Details") {
+            LabeledContent("Picked", value: PartDate.recent(entry.date))
+            contrast(color, on: (1, 1, 1), "On white")
+            contrast(color, on: (0, 0, 0), "On black")
+        }
+        PartCard("In every format") {
+            ForEach(ColorActions.formats(), id: \.self) { FormatValueRow(format: $0, color: color) }
         }
     }
 
-    private func contrastChip(_ c: PickedColor, on bg: (Double, Double, Double), label: String) -> some View {
+    private func contrast(_ c: PickedColor, on bg: (Double, Double, Double), _ title: LocalizedStringKey) -> some View {
         let ratio = Contrast.wcag(c.srgb, bg)
-        let pass = ratio >= 4.5 ? "AA" : ratio >= 3 ? "AA Large" : "Fails"
-        return HStack(spacing: 8) {
-            Text("Aa").font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(c.swiftUIColor)
-                .frame(width: 34, height: 34)
-                .background(Color(.sRGB, red: bg.0, green: bg.1, blue: bg.2), in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.primary.opacity(0.12)))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(label).font(.caption).foregroundStyle(.secondary)
-                Text(String(format: "%.1f:1 · %@", ratio, pass)).font(.callout).monospacedDigit()
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator.opacity(0.45)))
-    }
-
-    private var grid: some View {
-        let entries = pinnedOnly ? store.entries.filter(\.pinned) : store.entries
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Colors").font(.callout.weight(.semibold))
-                Text("\(entries.count)").font(.callout).foregroundStyle(.secondary)
-                Spacer()
-                Picker("", selection: $pinnedOnly) {
-                    Text("All").tag(false)
-                    Text("Pinned").tag(true)
-                }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
-                Button("Clear…") { confirmClear = true }
-                    .disabled(store.entries.allSatisfy(\.pinned))
-                    .confirmationDialog("Clear history?", isPresented: $confirmClear) {
-                        Button("Clear History", role: .destructive) { store.clearUnpinned() }
-                    } message: { Text("Pinned colors are kept.") }
-            }
-            if entries.isEmpty {
-                EmptyHistory()
-                    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-            } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 58, maximum: 64), spacing: 8)], spacing: 8) {
-                    ForEach(entries) { e in
-                        Swatch(entry: e, size: 52, radius: 12, selected: e.id == store.selected?.id,
-                               onSelect: { store.selection = e.id },
-                               onDelete: { withAnimation(.snappy(duration: 0.2)) { store.remove(e.id) } })
-                            .contextMenu { HistoryContextMenu(entry: e) }
-                    }
-                }
-                .padding(12)
-                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator.opacity(0.45)))
-                Text("Click to inspect, double-click to copy, hover for ×, right-click for more.")
-                    .font(.caption).foregroundStyle(.secondary)
+        let pass = ratio >= 4.5 ? "AA" : ratio >= 3 ? String(localized: "AA Large") : String(localized: "Fails")
+        return LabeledContent {
+            Text(verbatim: String(format: "%.1f : 1 · %@", ratio, pass)).monospacedDigit()
+        } label: {
+            HStack(spacing: 10) {
+                Text(verbatim: "Aa").font(.system(size: 13, weight: .semibold)).foregroundStyle(c.swiftUIColor).frame(width: 30, height: 26)
+                    .background(Color(.sRGB, red: bg.0, green: bg.1, blue: bg.2), in: .rect(cornerRadius: 6, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
+                    .accessibilityHidden(true)
+                Text(title)
             }
         }
     }
+}
 
-    private var options: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Options").font(.callout.weight(.semibold))
-            VStack(spacing: 0) {
-                HStack {
-                    Text("Save picked colors")
-                    Spacer()
-                    Toggle("", isOn: $s.saveHistory).labelsHidden().toggleStyle(.switch).controlSize(.small)
-                }.padding(12)
-                Divider().padding(.leading, 12)
-                HStack {
-                    Text("Keep the last")
-                    Spacer()
-                    Stepper(value: $s.historyLimit, in: 10...500, step: 10) {
-                        Text("\(s.historyLimit) colors").monospacedDigit().foregroundStyle(.secondary)
-                    }
-                }.padding(12).disabled(!s.saveHistory)
-                Divider().padding(.leading, 12)
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Open history")
-                        Text(StatusItemController.shared.isVisible ? "Opens from the menu bar icon." : "Opens as a floating window.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    ShortcutRecorder(shortcut: $s.historyShortcut)
-                }.padding(12)
+/// Everything there is, by when it was picked.
+struct AllColorsPage: View {
+    @ObservedObject private var store = HistoryStore.shared
+    @ViewState private var pinnedOnly = false
+
+    var body: some View {
+        let groups = HistoryGroup.make(pinnedOnly ? store.entries.filter(\.pinned) : store.entries)
+        PartPage("All Colors") {
+            HistoryControls(pinnedOnly: $pinnedOnly)
+            if groups.isEmpty { EmptyHistory().partCard() }
+            ForEach(groups) { group in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(group.title).font(.headline).padding(.leading, PartStyle.inset).accessibilityAddTraits(.isHeader)
+                    SwatchGrid(entries: group.entries)
+                }
             }
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator.opacity(0.45)))
+            Text("Double-click to copy, right-click for more. Click one and go back to see it in every format.")
+                .font(.partSmall).foregroundStyle(.secondary).padding(.horizontal, PartStyle.inset)
         }
+    }
+}
+
+/// The colors on the page with all of them, by when they were picked.
+struct HistoryGroup: Identifiable {
+    enum Span: Int { case today, yesterday, week, month, older }
+    let id: Span
+    var entries: [HistoryEntry]
+    var title: String {
+        switch id {
+        case .today: String(localized: "Today")
+        case .yesterday: String(localized: "Yesterday")
+        case .week: String(localized: "Last 7 Days")
+        case .month: String(localized: "Last 30 Days")
+        case .older: String(localized: "Older")
+        }
+    }
+
+    static func make(_ all: [HistoryEntry], now: Date = Date(), calendar: Calendar = .current) -> [HistoryGroup] {
+        var groups: [HistoryGroup] = []
+        for e in all {
+            let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: e.date), to: calendar.startOfDay(for: now)).day ?? 0
+            let span: Span = days <= 0 ? .today : days == 1 ? .yesterday : days < 7 ? .week : days < 30 ? .month : .older
+            if let i = groups.firstIndex(where: { $0.id == span }) { groups[i].entries.append(e) } else { groups.append(HistoryGroup(id: span, entries: [e])) }
+        }
+        return groups
     }
 }
 
 // MARK: - Settings: Contrast page
 
-struct ContrastPane: View {
-    @ObservedObject private var s = Settings.shared
+struct ContrastPage: View {
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                ContrastView(onPick: { SettingsWindowController.shared.currentWindow?.orderOut(nil) })
-                    .padding(16)
-                    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator.opacity(0.45)))
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Pick text and background")
-                        Text("Picks two colors in a row, then shows this checker.").font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    ShortcutRecorder(shortcut: $s.contrastShortcut)
-                }
-                .padding(12)
-                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator.opacity(0.45)))
-                Text("WCAG 2 is the current legal standard. APCA is the newer, perception-based method planned for WCAG 3; Lc 75 suits body text, 60 content text, 45 large text.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 24)
+        PartPage("Contrast") {
+            ContrastView(onPick: { SettingsWindowController.shared.currentWindow?.orderOut(nil) })
+            Text("WCAG 2 is the current legal standard. APCA is the newer, perception-based method planned for WCAG 3; Lc 75 suits body text, 60 content text, 45 large text.")
+                .font(.partSmall).foregroundStyle(.secondary).padding(.horizontal, PartStyle.inset)
         }
     }
 }

@@ -14,13 +14,39 @@ enum UnitTests {
     private static func near(_ a: Double, _ b: Double, _ tol: Double) -> Bool { abs(a - b) <= tol }
 
     static func run(path: String) {
+        // Settings search: the first hit for what people would type, in both languages whatever the system speaks
+        for (typed, goal) in [("xyzzy", ""), ("srgb", "colorSpace"), ("autostart", "login"), ("menubar", "menuBar"), ("vibration", "haptic"), ("licenses", "about/credits"), ("changelog", "news"),
+                              ("presicion", "precision"), ("quit", "quit"), ("Menüleiste", "menuBar"), ("beenden", "quit"), ("Datenschutz", "about/privacy"), ("Farbraum", "colorSpace"), ("color space", "colorSpace"), ("Verlauf", "history"), ("smooth zoom", "smoothZoom"), ("zurücksetzen", "resetLoupe"),
+                              ("30 Tage", "keepFor"), ("mehrere Farben", "keepPicking"), ("Tastenkürzel", "general")] {
+            let first = PartHit.find(typed, in: SettingsEntries.all).first?.entry
+            check("Search “\(typed)”", (first?.spot ?? first?.page ?? "") == goal, "found \(first?.id ?? "nothing")")
+        }
+        check("Search entries are unique", Set(SettingsEntries.all.map(\.id)).count == SettingsEntries.all.count)
+        // Languages
+        let german = Bundle.main.path(forResource: "de", ofType: "lproj").flatMap(Bundle.init(path:))
+        check("German texts are in the app", german?.localizedString(forKey: "Permissions", value: nil, table: nil) == "Berechtigungen")
+        check("Every color has a German name", ColorNames.all.allSatisfy { german?.localizedString(forKey: $0, value: "", table: "ColorNames").isEmpty == false })
+        check("Templates keep the English color name", CustomFormat.render("{name}", .fromSRGB((1, 0, 0), space: .sRGB)) == "Red")
+        // Messages from the server: when the update and the news show up
+        if let scratch = UserDefaults(suiteName: "eyedrop.unit.screens") {
+            scratch.removePersistentDomain(forName: "eyedrop.unit.screens")
+            let screens = AppScreens(about: Screens.about, version: "1.0.0", defaults: scratch, source: URL(fileURLWithPath: "/nowhere.json"))
+            screens.start(isNewUser: false)
+            check("Someone who knows EyeDrop gets no welcome", screens.screen == nil)
+            func shows(_ json: String) -> String { (try? JSONDecoder().decode(AppMessages.self, from: Data(json.utf8))).flatMap { screens.choose(from: $0)?.id } ?? "nothing" }
+            check("Older version is told about an update", shows(#"{"format":1,"update":{"mac":{"recommended":"1.1.0"}}}"#) == "update")
+            check("Current version isn't", shows(#"{"format":1,"update":{"mac":{"recommended":"1.0.0"}}}"#) == "nothing")
+            check("A message for iPhone isn't shown", shows(#"{"format":1,"update":{"ios":{"recommended":"9.0"}}}"#) == "nothing")
+            check("A broken message shows nothing", shows("{") == "nothing")
+            scratch.removePersistentDomain(forName: "eyedrop.unit.screens")
+        }
         // Contrast: WCAG 2
         check("WCAG black/white = 21", near(Contrast.wcag((0, 0, 0), (1, 1, 1)), 21, 0.001), "\(Contrast.wcag((0, 0, 0), (1, 1, 1)))")
         check("WCAG same color = 1", near(Contrast.wcag((0.4, 0.5, 0.6), (0.4, 0.5, 0.6)), 1, 0.0001))
         let g777 = 119.0 / 255
         check("WCAG #777 on white ≈ 4.48", near(Contrast.wcag((g777, g777, g777), (1, 1, 1)), 4.48, 0.01), "\(Contrast.wcag((g777, g777, g777), (1, 1, 1)))")
-        check("AA passes at 4.5", Contrast.wcagRatings(4.5).first { $0.label == "AA" }?.passes == true)
-        check("AAA fails at 6.9", Contrast.wcagRatings(6.9).first { $0.label == "AAA" }?.passes == false)
+        check("AA passes at 4.5", Contrast.wcagRatings(4.5).first { $0.level == "AA" && !$0.isLarge }?.passes == true)
+        check("AAA fails at 6.9", Contrast.wcagRatings(6.9).first { $0.level == "AAA" && !$0.isLarge }?.passes == false)
         // Contrast: APCA reference values (APCA-W3 0.0.98G)
         let blackOnWhite = Contrast.apca(text: (0, 0, 0), background: (1, 1, 1))
         let whiteOnBlack = Contrast.apca(text: (1, 1, 1), background: (0, 0, 0))
@@ -105,6 +131,20 @@ enum UnitTests {
             check("History persists", reloaded.entries.map(\.copied) == store.entries.map(\.copied))
             let e = reloaded.entries.first!
             check("Stored color round-trips exactly", ColorFormat.hex.string(e.color, lowercaseHex: false) == "#3B82F6")
+            // After 30 days: only pinned ones and the ones unpinned a short time ago
+            let later = Date().addingTimeInterval(31 * 86400), old = HistoryStore(url: tmp)
+            old.expire(days: 30, now: Date().addingTimeInterval(29 * 86400))
+            check("Nothing goes before 30 days", old.entries.count == 2, "\(old.entries.count)")
+            old.expire(days: 0, now: later)
+            check("Forever keeps everything", old.entries.count == 2)
+            old.expire(days: 30, now: later)
+            check("After 30 days only pinned colors are left", old.entries.count == 1 && old.entries[0].pinned, "\(old.entries.map(\.copied))")
+            check("What expired is gone from the file too", HistoryStore(url: tmp).entries.count == 1)
+            var aged = HistoryEntry(date: Date().addingTimeInterval(-60 * 86400), r: 0, g: 0, b: 0, copied: "#000000")
+            check("Old colors are in the last group", HistoryGroup.make([aged]).first?.id == .older)
+            aged.date = Date()
+            check("New colors are under Today", HistoryGroup.make([aged]).first?.id == .today)
+            store.save()
             store.clearUnpinned()
             check("Clear keeps pinned", store.entries.count == 1 && store.entries[0].pinned)
         } else {
@@ -119,13 +159,17 @@ enum UnitTests {
             try? "### New\n- One\n- Two\n\n### Fixed\n- Three \(v)\n".write(to: rn.appendingPathComponent("\(v).md"), atomically: true, encoding: .utf8)
         }
         try? "1.2.0 2026-12-01 A\n1.10.0 2026-12-28 Two words\n1.9.1 2026-12-02 B\n".write(to: rn.appendingPathComponent("releases.txt"), atomically: true, encoding: .utf8)
-        let releases = Release.load(from: rn)
+        try? FileManager.default.createDirectory(at: rn.appendingPathComponent("de"), withIntermediateDirectories: true)
+        try? "1.10.0 2026-12-28 Zwei Worte\n".write(to: rn.appendingPathComponent("de/releases.txt"), atomically: true, encoding: .utf8)
+        try? "### Fixed\n- Drei\n".write(to: rn.appendingPathComponent("de/1.10.0.md"), atomically: true, encoding: .utf8)
+        let releases = Release.load(from: rn, language: "en"), translated = Release.load(from: rn, language: "de")
         check("Version history sorts by number", releases.map(\.version) == ["1.10.0", "1.9.1", "1.2.0"], "\(releases.map(\.version))")
-        check("Version history reads headline, date and groups", releases.first?.headline == "Two words" && releases.first?.date != nil
-              && releases.first?.groups.map(\.title) == ["New", "Fixed"] && releases.first?.groups.last?.notes == ["Three 1.10.0"])
+        check("Version history reads headline, date and groups", releases.first?.headline == "Two words" && releases.first?.day.map(PartDate.day) == "28.12.2026"
+              && releases.first?.new == ["One", "Two"] && releases.first?.better == [] && releases.first?.fixed == ["Three 1.10.0"])
+        check("German notes, and English where there are none", translated.map(\.headline) == ["Zwei Worte", "B", "A"] && translated.first?.fixed == ["Drei"] && translated.first?.new == [], "\(translated.map(\.headline))")
         try? FileManager.default.removeItem(at: rn)
         let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
-        check("Bundled notes cover this version", Release.all.first?.version == current && Release.all.first?.groups.isEmpty == false, "\(Release.all.map(\.version))")
+        check("Bundled notes cover this version", Release.all.first?.version == current && Release.all.first?.new.isEmpty == false, "\(Release.all.map(\.version))")
 
         log += "\n\(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")\n"
         try? log.write(toFile: path, atomically: true, encoding: .utf8)

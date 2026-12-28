@@ -36,12 +36,12 @@ struct HistoryCompactView: View {
             Spacer(minLength: 0)
             HStack(alignment: .bottom, spacing: 10) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(color.name).font(.system(size: 24, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(color.displayName).font(.system(size: 24, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
                     Text(Settings.shared.primaryFormat.resolved.string(color)).font(.system(size: 13, weight: .medium, design: .monospaced))
                         .lineLimit(1).truncationMode(.middle).opacity(0.75)
                 }
                 Spacer(minLength: 0)
-                InkButton(symbol: entry.pinned ? "pin.fill" : "pin", ink: ink, help: entry.pinned ? "Unpin" : "Pin") { store.togglePin(entry.id) }
+                InkButton(symbol: entry.pinned ? "pin.fill" : "pin", ink: ink, help: entry.pinned ? String(localized: "Unpin") : String(localized: "Pin")) { store.togglePin(entry.id) }
             }
             .foregroundStyle(ink)
             .padding(.horizontal, 16).padding(.bottom, 14)
@@ -55,7 +55,7 @@ struct HistoryCompactView: View {
         }
         .padding(.horizontal, 8).padding(.top, 8)
 
-        ScrollView {
+        PartFadingScroll {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 8), spacing: 4) {
                 ForEach(store.entries.prefix(64)) { e in
                     Swatch(entry: e, size: 28, radius: 9, selected: e.id == entry.id,
@@ -66,7 +66,6 @@ struct HistoryCompactView: View {
             }
             .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 14)
         }
-        .scrollIndicators(.never)
         .frame(height: min(CGFloat((min(store.entries.count, 64) + 7) / 8), 4) * 38 + 20)
     }
 
@@ -89,21 +88,21 @@ struct HistoryCompactView: View {
 
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .bottom, spacing: 6) {
-                ContrastWell(title: "Text", slot: .text, compact: true, onPick: onDismiss)
+                ContrastWell(title: String(localized: "Text"), slot: .text, compact: true, onPick: onDismiss)
                 Button { withAnimation(.snappy(duration: 0.2)) { contrast.swap() } } label: {
                     Image(systemName: "arrow.left.arrow.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
                         .frame(width: 24, height: 32).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).help("Swap")
-                ContrastWell(title: "Background", slot: .background, compact: true, onPick: onDismiss)
+                .buttonStyle(.plain).help("Swap").accessibilityLabel("Swap")
+                ContrastWell(title: String(localized: "Background"), slot: .background, compact: true, onPick: onDismiss)
             }
 
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 5) {
                     score(String(format: "%.2f", ratio), "WCAG 2")
                     HStack(spacing: 4) {
-                        ForEach(Contrast.wcagRatings(ratio).filter { !$0.label.contains("Large") }, id: \.label) { chip($0.label, $0.passes ? .green : .red, $0.passes) }
-                        if ratio < 4.5 { chip("Large", ratio >= 3 ? .green : .red, ratio >= 3) }
+                        ForEach(Contrast.wcagRatings(ratio).filter { !$0.isLarge }, id: \.label) { chip($0.label, $0.passes ? .green : .red, $0.passes) }
+                        if ratio < 4.5 { chip(String(localized: "Large"), ratio >= 3 ? .green : .red, ratio >= 3) }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -142,7 +141,7 @@ struct HistoryCompactView: View {
         }
         .foregroundStyle(color)
         .padding(.horizontal, 7).padding(.vertical, 2.5).background(color.opacity(0.14), in: Capsule())
-        .accessibilityElement(children: .ignore).accessibilityLabel("\(text) \(passes ? "passes" : "fails")")
+        .accessibilityElement(children: .ignore).accessibilityLabel(passes ? String(localized: "\(text) passes") : String(localized: "\(text) fails"))
     }
 }
 
@@ -170,15 +169,15 @@ private struct CompactHeader: View {
             }
             .padding(2).background(ink.opacity(0.09), in: Capsule())
             Spacer(minLength: 0)
-            InkButton(symbol: "eyedropper", ink: ink, help: "Pick a color") {
+            InkButton(symbol: "eyedropper", ink: ink, help: String(localized: "Pick a color")) {
                 onDismiss()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { PickerController.shared.begin() }
             }
-            InkButton(symbol: "gearshape", ink: ink, help: "Open in Settings") {
+            InkButton(symbol: "gearshape", ink: ink, help: String(localized: "Open in Settings")) {
                 onDismiss()
-                SettingsWindowController.shared.show(section: nav.tab == .recent ? .history : .contrast)
+                SettingsWindowController.shared.show(nav.tab == .recent ? "history" : "contrast")
             }
-            if floating { InkButton(symbol: "xmark", ink: ink, help: "Close (Esc)", action: onDismiss) }
+            if floating { InkButton(symbol: "xmark", ink: ink, help: String(localized: "Close (Esc)"), action: onDismiss) }
         }
         .foregroundStyle(ink)
         .padding(12)
@@ -226,7 +225,7 @@ private struct CompactValueRow: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.12), value: hovering)
-        .help("Copy").accessibilityLabel("\(title), \(value)").accessibilityHint("Copies the value")
+        .help("Copy").accessibilityLabel(Text(verbatim: "\(title), \(value)")).accessibilityHint("Copies the value")
     }
 }
 

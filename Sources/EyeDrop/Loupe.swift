@@ -184,6 +184,16 @@ final class LoupeView: NSView {
     private let labelBg = CALayer()
     private let labelDot = CALayer()
     private let labelText = CATextLayer()
+    /// SF Symbols before the text: frozen screen, color out of gamut.
+    private let labelIcons = [CALayer(), CALayer()]
+    private static var icons: [String: NSImage] = [:]
+    private static func icon(_ name: String) -> NSImage? {
+        if let known = icons[name] { return known }
+        let look = NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold).applying(.init(paletteColors: [.white]))
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(look)
+        icons[name] = image
+        return image
+    }
 
     private var needsLayoutLayers = true
     private var lastGeometry: (n: Int, ppp: CGFloat, sample: Int, grid: Bool)?
@@ -276,9 +286,10 @@ final class LoupeView: NSView {
         compareDivider.isHidden = true
         for l in [ambientShadow, contactShadow, clipLayer, ringLayer, compareRing, compareDivider, innerLight, outerBorder, labelBg] as [CALayer] { root.addSublayer(l) }
         for l in [imageLayer, gridLayer, centerOuter, centerInner] as [CALayer] { clipLayer.addSublayer(l) }
-                labelBg.addSublayer(labelText)
+        labelBg.addSublayer(labelText)
+        for l in labelIcons { labelBg.addSublayer(l) }
         for l in [root, ambientShadow, contactShadow, clipLayer, clipMask, imageLayer, gridLayer, centerOuter, centerInner, ringLayer, compareRing, compareMask, compareDivider,
-                  rimGloss, rimGlossMask, innerLight, innerDark, outerBorder, labelBg, labelDot, labelText] as [CALayer] {
+                  rimGloss, rimGlossMask, innerLight, innerDark, outerBorder, labelBg, labelDot, labelText] + labelIcons as [CALayer] {
             l.actions = ["contents": NSNull(), "position": NSNull(), "bounds": NSNull(), "path": NSNull(), "backgroundColor": NSNull(),
                          "strokeColor": NSNull(), "hidden": NSNull(), "string": NSNull(), "frame": NSNull(), "shadowPath": NSNull()]
         }
@@ -348,7 +359,7 @@ final class LoupeView: NSView {
     /// - Parameters:
     ///   - n: patch size in captured pixels (odd)
     ///   - ppp: points per captured pixel
-    func update(image: CGImage?, n: Int, ppp: CGFloat, sample: Int, showGrid: Bool, ringColor: CGColor?, compareColor: CGColor? = nil, label: String?) {
+    func update(image: CGImage?, n: Int, ppp: CGFloat, sample: Int, showGrid: Bool, ringColor: CGColor?, compareColor: CGColor? = nil, symbols: [String] = [], label: String?) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         layoutStatic()
@@ -390,13 +401,24 @@ final class LoupeView: NSView {
             labelBg.isHidden = false
             labelText.string = label
             let textWidth = ceil((label as NSString).size(withAttributes: [.font: labelFont]).width)
-            let dotSize: CGFloat = 0, padL: CGFloat = 12, padR: CGFloat = 12, spacing: CGFloat = 0
+            let shown = symbols.prefix(labelIcons.count).compactMap(Self.icon)
+            let dotSize: CGFloat = 0, padL: CGFloat = 12 + shown.reduce(0) { $0 + $1.size.width + 5 }, padR: CGFloat = 12, spacing: CGFloat = 0
             let w = min(padL + dotSize + spacing + textWidth + padR, bounds.width - 8)
             labelBg.frame = CGRect(x: (loupeCenter.x - w / 2).rounded(), y: Self.margin, width: w, height: Self.labelHeight)
             labelDot.frame = CGRect(x: padL, y: (Self.labelHeight - dotSize) / 2, width: dotSize, height: dotSize)
             labelDot.backgroundColor = ring
             let th = ceil(labelFont.ascender - labelFont.descender)
             labelText.frame = CGRect(x: padL + dotSize + spacing, y: ((Self.labelHeight - th) / 2).rounded(), width: w - padL - dotSize - spacing - padR + 2, height: th)
+            var x: CGFloat = 12
+            for (i, layer) in labelIcons.enumerated() {
+                layer.isHidden = i >= shown.count
+                guard i < shown.count else { continue }
+                let size = shown[i].size
+                layer.contents = shown[i].layerContents(forContentsScale: labelText.contentsScale)
+                layer.contentsScale = labelText.contentsScale
+                layer.frame = CGRect(x: x, y: ((Self.labelHeight - size.height) / 2).rounded(), width: size.width, height: size.height)
+                x += size.width + 5
+            }
         } else {
             labelBg.isHidden = true
         }

@@ -1,119 +1,41 @@
 import AppKit
-import Combine
 import ServiceManagement
 import SwiftUI
+
+// The settings pages. Window, sidebar, search, cards, rows and About come from Parts, which all apps share.
 
 // Property-wrapper spelling avoids the SDK's optional State macro plugin (not in the Command Line Tools).
 private typealias ViewState<Value> = SwiftUI.State<Value>
 
-/// The panes in the Settings sidebar.
-enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, loupe, color, copy, history, contrast, permissions, about
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .general: "General"
-        case .loupe: "Loupe"
-        case .color: "Color"
-        case .copy: "Copying"
-        case .history: "History"
-        case .contrast: "Contrast"
-        case .permissions: "Permissions"
-        case .about: "About"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .general: "gearshape"
-        case .loupe: "magnifyingglass.circle"
-        case .color: "paintpalette"
-        case .copy: "doc.on.clipboard"
-        case .history: "clock.arrow.circlepath"
-        case .contrast: "circle.lefthalf.filled"
-        case .permissions: "hand.raised"
-        case .about: "info.circle"
-        }
-    }
-}
-
-@MainActor
-final class SettingsNavigation: ObservableObject {
-    static let shared = SettingsNavigation()
-    @Published var pane: SettingsSection {
-        didSet { UserDefaults.app.set(pane.rawValue, forKey: "settingsPane") }
-    }
-    @Published var columns: NavigationSplitViewVisibility = .all
-    private init() {
-        pane = SettingsSection(rawValue: UserDefaults.app.string(forKey: "settingsPane") ?? "") ?? .general
-    }
-}
-
 // MARK: - Window
 
 @MainActor
-final class SettingsWindowController: NSObject, NSWindowDelegate {
+final class SettingsWindowController {
     static let shared = SettingsWindowController()
-    static let minWidth: CGFloat = 760, maxWidth: CGFloat = 1400
+    static let maxWidth: CGFloat = 1400
 
-    private var window: NSWindow?
-    private var paneWatch: AnyCancellable?
-    private let edge = SidebarEdge()
-    var currentWindow: NSWindow? { window }
+    let nav = PartNav(start: "general", defaults: .app, key: "settingsPane") { SettingsEntries.all }
+    private var part: PartWindow?
+    var currentWindow: NSWindow? { part?.window }
 
-    func show(section: SettingsSection? = nil) {
-        if let section { SettingsNavigation.shared.pane = section }
-        if window == nil {
-            let w = SettingsWindow(contentRect: NSRect(x: 0, y: 0, width: 820, height: 640),
-                                   styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                                   backing: .buffered, defer: false)
-            w.delegate = self
-            w.title = "EyeDrop Settings"
-            w.titleVisibility = .visible
-            w.titlebarAppearsTransparent = false
-            w.isOpaque = true
-            w.backgroundColor = .windowBackgroundColor
-            w.toolbar = nil
-            w.hidesOnDeactivate = false
-            w.isReleasedWhenClosed = false
-            w.contentMinSize = NSSize(width: Self.minWidth, height: 420)
-            w.contentMaxSize = NSSize(width: Self.maxWidth, height: CGFloat.greatestFiniteMagnitude)
-            let host = NSHostingView(rootView: SettingsRoot())
-            host.sizingOptions = [.minSize, .maxSize]
-            w.contentView = host
-            w.center()
-            if UserDefaults.testSuite == nil { w.setFrameAutosaveName("SettingsWindow") }
-            window = w
-            if let width = UserDefaults.app.object(forKey: "sidebarWidth") as? Double {
-                DispatchQueue.main.async { SidebarEdge.split(in: w)?.setPosition(width, ofDividerAt: 0) }
-            }
-            edge.watch(w)
-            // About's glow goes on under the title bar. With the bar's own background there'd be an edge.
-            paneWatch = SettingsNavigation.shared.$pane.sink { [weak w] pane in
-                DispatchQueue.main.async {
-                    w?.titlebarAppearsTransparent = pane == .about
-                    w?.titlebarSeparatorStyle = pane == .about ? .none : .automatic
-                }
-            }
-        }
-        window?.present()
+    /// A page such as "history", or one opened from it such as "history/all". Without one: where it was.
+    func show(_ page: String? = nil) {
+        let part = part ?? make()
+        self.part = part
+        HistoryStore.shared.expire()
+        part.show(page)
+        Screens.shared.check()
     }
 
-    func toggleSidebarForTesting() {
-        let nav = SettingsNavigation.shared
-        nav.columns = nav.columns == .detailOnly ? .all : .detailOnly
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        if let window, let split = SidebarEdge.split(in: window), let side = split.arrangedSubviews.first, !split.isSubviewCollapsed(side) {
-            UserDefaults.app.set(Double(side.frame.width), forKey: "sidebarWidth")
+    private func make() -> PartWindow {
+        let isTest = UserDefaults.testSuite != nil
+        let part = PartWindow(title: String(localized: "EyeDrop Settings"), nav: nav, defaults: .app, maxWidth: Self.maxWidth, kind: isTest ? TestWindow.self : NSWindow.self) { SettingsRoot() }
+        if isTest { part.present = { $0.present() } }
+        // Nothing of the settings stays alive while EyeDrop idles in the background.
+        part.closed = { [weak self] in
+            DispatchQueue.main.async { if let self, self.currentWindow?.isVisible != true { self.part = nil; self.nav.path = [] } }
         }
-        // Release the view tree: nothing of Settings stays alive while EyeDrop idles in the background.
-        window?.contentView = nil
-        window = nil
-        paneWatch = nil
-        edge.stop()
+        return part
     }
 }
 
@@ -131,117 +53,34 @@ extension NSWindow {
     }
 }
 
-/// SwiftUI may rewrite the window's advertised limits while rebuilding its toolbar; keep the frame bounded.
-private final class SettingsWindow: NSWindow {
-    // Test captures sit behind everything, but should look like the front window.
-    override var isKeyWindow: Bool { UserDefaults.testSuite != nil || super.isKeyWindow }
-    override var isMainWindow: Bool { UserDefaults.testSuite != nil || super.isMainWindow }
-    override func setFrame(_ frameRect: NSRect, display flag: Bool) {
-        var f = frameRect
-        f.size.width = min(SettingsWindowController.maxWidth, max(SettingsWindowController.minWidth, f.width))
-        super.setFrame(f, display: flag)
-    }
-    override func setFrame(_ frameRect: NSRect, display flag: Bool, animate animateFlag: Bool) {
-        var f = frameRect
-        f.size.width = min(SettingsWindowController.maxWidth, max(SettingsWindowController.minWidth, f.width))
-        super.setFrame(f, display: flag, animate: animateFlag)
-    }
+/// Test captures sit behind everything, but should look like the front window.
+final class TestWindow: NSWindow {
+    override var isKeyWindow: Bool { true }
+    override var isMainWindow: Bool { true }
 }
 
 struct SettingsRoot: View {
-    @ObservedObject private var nav = SettingsNavigation.shared
+    /// One plain list. About is added by itself, at the bottom.
+    static let pages: [PartTab] = [
+        PartTab("general", "General", "gearshape"), PartTab("loupe", "Loupe", "magnifyingglass.circle"), PartTab("color", "Color", "paintpalette"),
+        PartTab("copy", "Copying", "doc.on.clipboard"), PartTab("history", "History", "clock.arrow.circlepath"),
+        PartTab("contrast", "Contrast", "circle.lefthalf.filled"), PartTab("permissions", "Permissions", "hand.raised"),
+    ]
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $nav.columns) {
-            SettingsSidebar()
-            .navigationSplitViewColumnWidth(min: SidebarEdge.narrowest, ideal: SidebarEdge.usual, max: SidebarEdge.widest)
-        } detail: {
-            Group {
-                switch nav.pane {
-                case .general: GeneralPane()
-                case .loupe: LoupePane()
-                case .color: ColorPane()
-                case .copy: CopyPane()
-                case .history: HistoryPane()
-                case .contrast: ContrastPane()
-                case .permissions: PermissionsPane()
-                case .about: AboutPane()
-                }
+        PartSettings(nav: SettingsWindowController.shared.nav, groups: [Self.pages], defaults: .app) { id in
+            switch id {
+            case "loupe": LoupePage()
+            case "color": ColorPage()
+            case "copy": CopyPage()
+            case "history": HistoryPage()
+            case "history/all": AllColorsPage()
+            case "contrast": ContrastPage()
+            case "permissions": PermissionsPage()
+            case _ where PartAbout.pages.contains(id): AboutPage(page: id)
+            default: GeneralPage()
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(nsColor: .windowBackgroundColor))
-            .modifier(SettingsScrollEdge())
-            .navigationTitle(nav.pane.title)
-            // About fades its own bar in, so its glow reaches the top edge of the window.
-            .toolbarBackground(nav.pane == .about ? .hidden : .visible, for: .windowToolbar)
         }
-        .navigationSplitViewStyle(.balanced)
-        .frame(minWidth: SettingsWindowController.minWidth, maxWidth: SettingsWindowController.maxWidth, minHeight: 420)
-        .animation(nil, value: nav.pane)
-    }
-}
-
-// MARK: - Sidebar
-
-/// Drawn here instead of with List: quiet grey icons and a soft highlight that doesn't turn blue.
-private struct SettingsSidebar: View {
-    @ObservedObject private var nav = SettingsNavigation.shared
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(SettingsSection.allCases.filter { $0 != .about }) { row($0) }
-            }
-            .padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 28)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .scrollIndicators(.never)
-        // Rows fade out above About instead of running into it. At the top the title bar does that.
-        .mask {
-            VStack(spacing: 0) {
-                Color.black
-                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 30)
-            }
-            .padding(.top, -300)
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) { row(.about).padding(.horizontal, 10).padding(.bottom, 10) }
-        .background { SettingsSidebarMaterial().ignoresSafeArea() }
-        .focusable().focused($focused).focusEffectDisabled()
-        .onMoveCommand { way in
-            let all = SettingsSection.allCases, i = all.firstIndex(of: nav.pane) ?? 0
-            if way == .up, i > 0 { nav.pane = all[i - 1] }
-            if way == .down, i < all.count - 1 { nav.pane = all[i + 1] }
-        }
-        .onAppear { focused = true }
-    }
-
-    private func row(_ pane: SettingsSection) -> some View {
-        SidebarRow(pane: pane, chosen: nav.pane == pane) { nav.pane = pane; focused = true }
-    }
-}
-
-private struct SidebarRow: View {
-    let pane: SettingsSection, chosen: Bool, choose: () -> Void
-    @ViewState private var hovering = false
-
-    var body: some View {
-        Button(action: choose) {
-            HStack(spacing: 9) {
-                // Every icon gets the same width, so the titles line up.
-                Image(systemName: pane.symbol).font(.system(size: 13)).foregroundStyle(.secondary).frame(width: 20)
-                Text(pane.title).lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 8)
-            .frame(maxWidth: .infinity, minHeight: 30, maxHeight: 30)
-            .background(.primary.opacity(chosen ? 0.1 : hovering ? 0.045 : 0), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.12), value: hovering)
-        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
 
@@ -250,197 +89,132 @@ private struct SidebarRow: View {
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { PickerController.shared.begin() }
 }
 
-/// A secondary line under a control's label.
-private struct Detail: View {
-    let text: String
-    init(_ text: String) { self.text = text }
-    var body: some View { Text(text).font(.caption).foregroundStyle(.secondary) }
-}
+/// "20%" or "20 %", "1.6" or "1,6": as the language writes it.
+private func percent(_ value: Double) -> String { value.formatted(.percent.precision(.fractionLength(0))) }
+private func decimal(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(1))) }
 
 // MARK: - General
 
-private struct GeneralPane: View {
+private struct GeneralPage: View {
     @ObservedObject private var s = Settings.shared
     @ViewState private var loginEnabled = SMAppService.mainApp.status == .enabled
     @ViewState private var loginError: String?
 
     var body: some View {
-        Form {
-            Section {
-                LabeledContent {
-                    ShortcutRecorder(shortcut: $s.shortcut)
-                } label: {
-                    Text("Pick color")
-                    Detail(s.hotKeyError ?? "Works in any app. Press it again to cancel.")
+        PartPage("General") {
+            PartCard("Shortcut") {
+                shortcut("Pick color", s.hotKeyError ?? String(localized: "Works in any app. Press it again to cancel."), $s.shortcut).partSpot("pick")
+                shortcut("Show history", s.showMenuBarIcon ? String(localized: "Opens the menu bar popover.") : String(localized: "Opens a floating window."), $s.historyShortcut).partSpot("showHistory")
+                shortcut("Compare with last pick", String(localized: "Split ring: your last color vs. the live one, with ΔE difference."), $s.compareShortcut).partSpot("compare")
+                shortcut("Pick text and background", String(localized: "Picks two colors, then shows the contrast checker."), $s.contrastShortcut).partSpot("pickBoth")
+                LabeledContent("Pick a color now") { Button("Pick Color") { startPicking() } }.partSpot("pickNow")
+            }
+            PartCard("Startup", note: "EyeDrop has no Dock icon. Open it again from Spotlight or Finder to show these settings.") {
+                Toggle(isOn: Binding(get: { loginEnabled }, set: setLogin)) {
+                    Text("Open at login")
+                    if let loginError { Text(loginError) }
                 }
-                LabeledContent {
-                    ShortcutRecorder(shortcut: $s.historyShortcut)
-                } label: {
-                    Text("Show history")
-                    Detail(s.showMenuBarIcon ? "Opens the menu bar popover." : "Opens a floating window.")
-                }
-                LabeledContent {
-                    ShortcutRecorder(shortcut: $s.compareShortcut)
-                } label: {
-                    Text("Compare with last pick")
-                    Detail("Split ring: your last color vs. the live one, with ΔE difference.")
-                }
-                LabeledContent {
-                    ShortcutRecorder(shortcut: $s.contrastShortcut)
-                } label: {
-                    Text("Pick text and background")
-                    Detail("Picks two colors, then shows the contrast checker.")
-                }
-                LabeledContent("Pick a color now") {
-                    Button("Pick Color") { startPicking() }
-                }
-            } header: { Text("Shortcut") }
-
-            Section {
-                Toggle("Open at login", isOn: Binding(get: { loginEnabled }, set: { on in
-                    do {
-                        if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-                        loginError = nil
-                    } catch { loginError = error.localizedDescription }
-                    loginEnabled = SMAppService.mainApp.status == .enabled
-                }))
-                if let loginError { Text(loginError).font(.caption).foregroundStyle(.secondary) }
+                .partSpot("login")
                 Toggle(isOn: $s.showMenuBarIcon) {
                     Text("Show in menu bar")
-                    Detail("Click the icon for history and contrast; right-click for the menu.")
+                    Text("Click the icon for history and contrast; right-click for the menu.")
                 }
-            } header: {
-                Text("Startup")
-            } footer: {
-                Text("EyeDrop has no Dock icon. Open it again from Spotlight or Finder to show these settings.")
-                    .font(.caption).foregroundStyle(.secondary)
+                .partSpot("menuBar")
+                LabeledContent("Welcome") { Button("Show Welcome Again") { Screens.shared.show(.welcome) } }.partSpot("welcome")
             }
-
-            Section("While picking") {
-                LabeledContent("Copy color", value: "Click or Return")
-                LabeledContent("Move slowly and precisely", value: "Hold ⇧")
-                LabeledContent("Move one pixel", value: "Arrow keys")
-                LabeledContent("Zoom", value: "Scroll, or + and −")
-                LabeledContent("Average an area", value: "Click and drag")
-                LabeledContent("Freeze the screen", value: "F")
-                LabeledContent("Cancel", value: "Esc or right-click")
-                LabeledContent("Open settings", value: "⌘,")
+            PartCard("While picking") {
+                ForEach(PickingKey.all) { key in LabeledContent { Text(key.keys) } label: { Text(key.title) }.partSpot(key.id) }
             }
         }
-        .formStyle(.grouped)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             loginEnabled = SMAppService.mainApp.status == .enabled
         }
     }
+
+    private func shortcut(_ title: LocalizedStringKey, _ note: String, _ value: Binding<Shortcut?>) -> some View {
+        LabeledContent { ShortcutRecorder(shortcut: value) } label: { Text(title); Text(note) }
+    }
+
+    private func setLogin(_ on: Bool) {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            loginError = nil
+        } catch { loginError = error.localizedDescription }
+        loginEnabled = SMAppService.mainApp.status == .enabled
+    }
+}
+
+/// What the keys do while picking, and other words for it.
+struct PickingKey: Identifiable {
+    let id: String, title: LocalizedStringResource, keys: String, also: String
+    static let all = [
+        PickingKey(id: "key.copy", title: "Copy color", keys: String(localized: "Click or Return"), also: "enter, kopieren, Eingabetaste, Klick"),
+        PickingKey(id: "key.precise", title: "Move slowly and precisely", keys: String(localized: "Hold ⇧"), also: "shift, fine, Umschalttaste, fein, genau"),
+        PickingKey(id: "key.pixel", title: "Move one pixel", keys: String(localized: "Arrow keys"), also: "nudge, Pfeiltasten"),
+        PickingKey(id: "key.zoom", title: "Zoom", keys: String(localized: "Scroll, or + and −"), also: "magnify, plus, minus, vergrössern, verkleinern"),
+        PickingKey(id: "key.average", title: "Average an area", keys: String(localized: "Click and drag"), also: "area, region, drag, Bereich, Fläche, Mittelwert, ziehen"),
+        PickingKey(id: "key.freeze", title: "Freeze the screen", keys: "F", also: "still, pause, anhalten, Standbild"),
+        PickingKey(id: "key.cancel", title: "Cancel", keys: String(localized: "Esc or right-click"), also: "escape, stop, abbrechen, schliessen"),
+        PickingKey(id: "key.settings", title: "Open settings", keys: "⌘,", also: "preferences, Einstellungen öffnen"),
+    ]
 }
 
 // MARK: - Loupe
 
-private struct LoupePane: View {
+private struct LoupePage: View {
     @ObservedObject private var s = Settings.shared
+    @ViewState private var confirmReset = false
 
     var body: some View {
-        Form {
-            Section {
-                VStack(spacing: 12) {
-                    HStack {
-                        Text("Preview").font(.callout.weight(.medium))
-                        Spacer()
-                        Picker("Shape", selection: $s.loupeShape) {
-                            ForEach(LoupeShape.allCases) { Text($0.title).tag($0) }
-                        }
-                        .pickerStyle(.segmented).labelsHidden().fixedSize()
-                    }
-                    ZStack {
-                        LoupePreview(zoom: s.defaultZoom, grid: s.showGrid, sample: s.sampleSize.rawValue, label: s.showLabel, shape: s.loupeShape)
-                            .frame(width: CGFloat(s.loupeSize) * 0.45, height: CGFloat(s.loupeSize) * 0.45 + (s.showLabel ? 32 : 0))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 480 * 0.45 + 48)
-                    .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+        PartPage("Loupe") {
+            PartCard("Preview") {
+                PartPicker("Shape", segmented: true, selection: $s.loupeShape) { ForEach(LoupeShape.allCases) { Text($0.title).tag($0) } }
+                    .partSpot("shape")
+                LoupePreview(zoom: s.defaultZoom, grid: s.showGrid, sample: s.sampleSize.rawValue, label: s.showLabel, shape: s.loupeShape)
+                    .frame(width: CGFloat(s.loupeSize) * 0.45, height: CGFloat(s.loupeSize) * 0.45 + (s.showLabel ? 32 : 0))
+                    .frame(maxWidth: .infinity).frame(height: 480 * 0.45 + 48)
                     .transaction { $0.animation = nil }
-                }
-                .padding(.vertical, 4)
+                    .accessibilityHidden(true)
             }
-
-            Section("Loupe") {
-                LabeledContent("Size") {
-                    HStack {
-                        Slider(value: Binding(get: { s.loupeSize }, set: { s.loupeSize = ($0 / 10).rounded() * 10 }), in: 120...480)
-                            .frame(width: 220)
-                        Text("\(Int(s.loupeSize)) pt").monospacedDigit().foregroundStyle(.secondary).frame(width: 52, alignment: .trailing)
-                    }
-                }
-                Picker("Starting zoom", selection: $s.defaultZoom) {
-                    ForEach(Settings.zoomLevels, id: \.self) { Text("\(Int($0))×").tag($0) }
-                }
-                Toggle("Remember last zoom", isOn: $s.rememberZoom)
-                Toggle("Show pixel grid", isOn: $s.showGrid)
-                Toggle("Show color value below loupe", isOn: $s.showLabel)
-                Toggle("Include the color's name", isOn: $s.showNameInLoupe)
-                    .disabled(!s.showLabel)
-                Picker(selection: $s.sampleSize) {
-                    ForEach(SampleSize.allCases) { Text($0.title).tag($0) }
-                } label: {
-                    Text("Sample")
-                    Detail("Averaging helps on gradients and anti-aliased edges.")
-                }
+            PartCard("Look") {
+                PartSlider("Size", value: $s.loupeSize, in: 120...480, step: 10) { "\(Int($0)) pt" }.partSpot("size")
+                PartPicker("Starting zoom", selection: $s.defaultZoom) { ForEach(Settings.zoomLevels, id: \.self) { Text(verbatim: "\(Int($0))×").tag($0) } }.partSpot("startZoom")
+                Toggle("Remember last zoom", isOn: $s.rememberZoom).partSpot("rememberZoom")
+                Toggle("Show pixel grid", isOn: $s.showGrid).partSpot("grid")
+                Toggle("Show color value below loupe", isOn: $s.showLabel).partSpot("label")
+                Toggle("Include the color's name", isOn: $s.showNameInLoupe).disabled(!s.showLabel).partSpot("name")
+                PartPicker("Sample", note: "Averaging helps on gradients and anti-aliased edges.", selection: $s.sampleSize) { ForEach(SampleSize.allCases) { Text($0.title).tag($0) } }.partSpot("sample")
             }
-
-            Section {
-                Picker("Scroll to zoom", selection: $s.zoomModifier) {
-                    ForEach(ZoomModifier.allCases) { Text($0.title).tag($0) }
-                }
-                LabeledContent("Zoom speed") {
-                    HStack {
-                        Text("Slow").font(.caption).foregroundStyle(.secondary)
-                        Slider(value: $s.zoomSpeed, in: 0.3...2.5).frame(width: 200)
-                        Text("Fast").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
+            PartCard("Zoom", note: "Scroll up to zoom in. Trackpad momentum is ignored, so zooming stops when your fingers do.") {
+                PartPicker("Scroll to zoom", selection: $s.zoomModifier) { ForEach(ZoomModifier.allCases) { Text($0.title).tag($0) } }.partSpot("scrollZoom")
+                PartSlider("Zoom speed", value: $s.zoomSpeed, in: 0.3...2.5, step: 0.1) { decimal($0) + "×" }.partSpot("zoomSpeed")
                 Toggle(isOn: $s.smoothZoom) {
                     Text("Smooth zoom")
-                    Detail("The loupe glides between zoom levels instead of jumping.")
+                    Text("The loupe glides between zoom levels instead of jumping.")
                 }
-                Toggle("Invert scroll direction", isOn: $s.invertScroll)
-            } header: {
-                Text("Zoom")
-            } footer: {
-                Text("Scroll up to zoom in. Trackpad momentum is ignored, so zooming stops when your fingers do.")
-                    .font(.caption).foregroundStyle(.secondary)
+                .partSpot("smoothZoom")
+                Toggle("Invert scroll direction", isOn: $s.invertScroll).partSpot("invertScroll")
             }
-
-            Section {
-                LabeledContent("Precision speed") {
-                    HStack {
-                        Slider(value: $s.precisionSpeed, in: 0.05...0.5).frame(width: 220)
-                        Text("\(Int((s.precisionSpeed * 100).rounded()))%").monospacedDigit().foregroundStyle(.secondary).frame(width: 52, alignment: .trailing)
-                    }
-                }
-                Picker(selection: $s.hapticTicks) {
+            PartCard("Precision", note: "Hold ⇧ while moving for fine control. Arrow keys move one pixel, ⇧ + arrow moves ten.") {
+                PartSlider("Precision speed", value: $s.precisionSpeed, in: 0.05...0.5, step: 0.01) { percent($0) }.partSpot("precision")
+                PartPicker("Haptic ticks", note: "A light tick on the trackpad for every pixel the loupe crosses. Needs a Force Touch trackpad.", selection: $s.hapticTicks) {
                     ForEach(HapticTicks.allCases) { Text($0.title).tag($0) }
-                } label: {
-                    Text("Haptic ticks")
-                    Detail("A light tick on the trackpad for every pixel the loupe crosses. Needs a Force Touch trackpad.")
                 }
-            } header: {
-                Text("Precision")
-            } footer: {
-                Text("Hold ⇧ while moving for fine control. Arrow keys move one pixel, ⇧ + arrow moves ten.")
-                    .font(.caption).foregroundStyle(.secondary)
+                .partSpot("haptic")
             }
-
-            Section {
-                LabeledContent("Loupe settings") {
-                    Button("Restore Defaults") { s.resetLoupeToDefaults() }
-                        .disabled(s.loupeIsDefault)
+            PartCard {
+                LabeledContent {
+                    Button("Restore Defaults…") { confirmReset = true }.disabled(s.loupeIsDefault)
+                        .confirmationDialog("Restore the loupe's default settings?", isPresented: $confirmReset) {
+                            Button("Restore Defaults") { s.resetLoupeToDefaults() }
+                        }
+                } label: {
+                    Text("Loupe settings")
+                    Text("Size 220 pt, circle, 16× zoom, grid and color value on, haptic ticks while holding ⇧.")
                 }
-            } footer: {
-                Text("Size 220 pt, circle, 16× zoom, grid and color value on, haptic ticks while holding ⇧.")
-                    .font(.caption).foregroundStyle(.secondary)
+                .partSpot("resetLoupe")
             }
         }
-        .formStyle(.grouped)
     }
 }
 
@@ -448,11 +222,6 @@ private struct LoupePane: View {
 struct LoupeOutline: Shape {
     var shape: LoupeShape
     func path(in rect: CGRect) -> Path { Path(LoupeGeometry.path(in: rect, shape: shape)) }
-}
-
-/// A colorful, blurred "desktop" behind the preview.
-private struct PreviewBackdrop: View {
-    var body: some View { Color.primary.opacity(0.04) }
 }
 
 /// A live miniature of the loupe.
@@ -509,44 +278,41 @@ private struct LoupePreview: View {
 
 // MARK: - Color
 
-private struct ColorPane: View {
+private struct ColorPage: View {
     @ObservedObject private var s = Settings.shared
     @ViewState private var screens = NSScreen.screens
+    @ViewState private var confirmReset = false
 
     var body: some View {
-        Form {
-            Section {
-                Picker("Color space", selection: $s.colorSpace) {
+        PartPage("Color") {
+            PartCard(String(localized: "Output"), note: s.colorSpace.detail) {
+                PartPicker("Color space", selection: $s.colorSpace) {
                     ForEach(OutputColorSpace.allCases) { cs in
-                        Text(cs == Settings.recommendedColorSpace ? "\(cs.title) (Recommended)" : cs.title).tag(cs)
+                        Text(cs == Settings.recommendedColorSpace ? String(localized: "\(cs.title) (Recommended)") : cs.title).tag(cs)
                     }
                 }
+                .partSpot("colorSpace")
                 Toggle(isOn: $s.warnOutOfGamut) {
                     Text("Warn when a color is out of gamut")
-                    Detail("Shows ⚠︎ in the loupe when a wide-gamut color is clipped.")
+                    Text("Shows a warning sign in the loupe when a wide-gamut color is clipped.")
                 }
+                .partSpot("gamut")
                 LabeledContent("Recommended settings") {
-                    Button("Reset") { s.resetColorToRecommended() }
+                    Button("Reset…") { confirmReset = true }
                         .disabled(s.colorSpace == Settings.recommendedColorSpace && s.warnOutOfGamut)
+                        .confirmationDialog("Reset to the recommended color settings?", isPresented: $confirmReset) {
+                            Button("Reset") { s.resetColorToRecommended() }
+                        }
                 }
-            } header: {
-                Text("Output")
-            } footer: {
-                Text(s.colorSpace.detail).font(.caption).foregroundStyle(.secondary)
+                .partSpot("resetColor")
             }
-
-            Section {
+            PartCard("Displays", note: "EyeDrop reads the framebuffer at 10-bit precision and converts it from each display's ICC profile with ColorSync, the same conversion macOS uses to draw colors.") {
                 ForEach(screens, id: \.displayID) { screen in
-                    LabeledContent(screen.localizedName, value: screen.colorSpace?.localizedName ?? "Unknown profile")
+                    LabeledContent(screen.localizedName, value: screen.colorSpace?.localizedName ?? String(localized: "Unknown profile"))
                 }
-            } header: {
-                Text("Displays")
-            } footer: {
-                Text("EyeDrop reads the framebuffer at 10-bit precision and converts it from each display's ICC profile with ColorSync, the same conversion macOS uses to draw colors.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
+            .partSpot("displays")
         }
-        .formStyle(.grouped)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
             screens = NSScreen.screens
         }
@@ -555,7 +321,7 @@ private struct ColorPane: View {
 
 // MARK: - Copying
 
-private struct CopyPane: View {
+private struct CopyPage: View {
     @ObservedObject private var s = Settings.shared
     @ViewState private var accessibility = Paster.isAllowed
 
@@ -565,118 +331,85 @@ private struct CopyPane: View {
             ?? PickedColor.sample(space: s.colorSpace)
         let all = FormatID.all
 
-        Form {
-            Section {
-                Picker(selection: $s.primaryFormat) {
+        PartPage("Copying") {
+            PartCard("Formats", note: "Hold a modifier while clicking or pressing Return to copy in that format. Choose None to make a modifier copy the Click format.") {
+                PartPicker(String(localized: "Click"), note: s.primaryFormat.resolved.string(sample), selection: $s.primaryFormat) {
                     ForEach(all, id: \.self) { Text($0.title).tag($0) }
-                } label: {
-                    Text("Click")
-                    Detail(s.primaryFormat.resolved.string(sample)).monospaced()
                 }
-                modifierPicker("Option-click", $s.optionFormat, sample, all)
-                modifierPicker("Command-click", $s.commandFormat, sample, all)
-                modifierPicker("Control-click", $s.controlFormat, sample, all)
-                Toggle("Lowercase hex", isOn: $s.lowercaseHex)
-            } header: {
-                Text("Formats")
-            } footer: {
-                Text("Hold a modifier while clicking or pressing Return to copy in that format. Choose None to make a modifier copy the Click format.")
-                    .font(.caption).foregroundStyle(.secondary)
+                .partSpot("click")
+                modifierPicker(String(localized: "Option-click"), $s.optionFormat, sample, all).partSpot("optionClick")
+                modifierPicker(String(localized: "Command-click"), $s.commandFormat, sample, all).partSpot("commandClick")
+                modifierPicker(String(localized: "Control-click"), $s.controlFormat, sample, all).partSpot("controlClick")
+                Toggle("Lowercase hex", isOn: $s.lowercaseHex).partSpot("lowercase")
             }
-
-            Section {
+            PartCard(String(localized: "Your formats"), note: String(localized: "Placeholders: \(CustomFormat.tokens.map { "\($0.0) \($0.1)" }.joined(separator: " · ")). Your formats appear in every format menu.")) {
                 ForEach($s.customFormats) { $f in
-                    CustomFormatRow(format: $f, sample: sample) {
-                        s.customFormats.removeAll { $0.id == f.id }
-                    }
+                    CustomFormatRow(format: $f, sample: sample) { s.customFormats.removeAll { $0.id == f.id } }
                 }
                 HStack {
-                    Button("Add Format") { s.customFormats.append(CustomFormat(name: "My format", template: "#{HEX}")) }
+                    Button("Add Format") { s.customFormats.append(CustomFormat(name: String(localized: "My format"), template: "#{HEX}")) }
                     Menu("Add Example") {
                         ForEach(CustomFormat.examples, id: \.name) { ex in
                             Button("\(ex.name)  \(ex.template)") { s.customFormats.append(CustomFormat(name: ex.name, template: ex.template)) }
                         }
                     }
-                    .fixedSize()
                 }
-            } header: {
-                Text("Your formats")
-            } footer: {
-                Text("Placeholders: " + CustomFormat.tokens.map { "\($0.0) \($0.1)" }.joined(separator: " · ") + ". Your formats appear in every format menu.")
-                    .font(.caption).foregroundStyle(.secondary)
+                .partSpot("ownFormats")
             }
-
-            Section {
-                Picker("Paste into the app you're in", selection: $s.pasteMode) {
+            PartCard("Paste", note: "After copying, EyeDrop switches back to your app and pastes the color right where your cursor is.") {
+                PartPicker("Paste into the app you're in", selection: $s.pasteMode) {
                     Text("Never").tag(PasteMode.off)
                     Text("Always").tag(PasteMode.always)
                     Text("While holding a key").tag(PasteMode.modifier)
                 }
+                .partSpot("paste")
                 if s.pasteMode == .modifier {
-                    Picker("Key", selection: $s.pasteModifier) {
-                        ForEach(ModKey.allCases) { Text($0.symbol).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
+                    PartPicker("Key", segmented: true, selection: $s.pasteModifier) { ForEach(ModKey.allCases) { Text(verbatim: $0.symbol).tag($0) } }
+                        .partSpot("pasteKey")
                 }
                 if s.pasteMode != .off && !accessibility {
                     LabeledContent {
                         Button("Allow…") { Paster.requestAccess(); Paster.openAccessibilitySettings() }
                     } label: {
                         Text("Accessibility access needed")
-                        Detail("macOS only lets EyeDrop press ⌘V for you with this permission.")
+                        Text("macOS only lets EyeDrop press ⌘V for you with this permission.")
                     }
                 }
-            } header: {
-                Text("Paste")
-            } footer: {
-                Text("After copying, EyeDrop switches back to your app and pastes the color right where your cursor is.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
-
-            Section("After copying") {
+            PartCard("After copying") {
                 Toggle(isOn: $s.keepPickerOpen) {
                     Text("Keep picking")
-                    Detail("The loupe stays open so you can copy several colors. Press Esc when done.")
+                    Text("The loupe stays open so you can copy several colors. Press Esc when done.")
                 }
+                .partSpot("keepPicking")
                 Toggle(isOn: $s.showPill) {
                     Text("Show copied pill")
-                    Detail("Marks the spot you picked and shows what was copied.")
+                    Text("Marks the spot you picked and shows what was copied.")
                 }
-                LabeledContent("Show for") {
-                    HStack {
-                        Slider(value: $s.pillDuration, in: 0.6...4).frame(width: 220)
-                        Text(String(format: "%.1f s", s.pillDuration)).monospacedDigit().foregroundStyle(.secondary).frame(width: 52, alignment: .trailing)
-                    }
-                }
-                .disabled(!s.showPill)
-                Toggle("Play sound", isOn: $s.playSound)
+                .partSpot("pill")
+                PartSlider("Show for", value: $s.pillDuration, in: 0.6...4, step: 0.1) { decimal($0) + " s" }.disabled(!s.showPill).partSpot("pillDuration")
+                Toggle("Play sound", isOn: $s.playSound).partSpot("playSound")
                 LabeledContent("Sound") {
                     HStack(spacing: 8) {
                         Button { SoundPlayer.play(s.copySound) } label: { Image(systemName: "play") }
-                            .buttonStyle(.borderless).help("Play")
-                        Picker("Sound", selection: $s.copySound) {
-                            ForEach(CopySound.allCases) { Text($0.title).tag($0) }
-                        }
-                        .labelsHidden().fixedSize()
+                            .buttonStyle(.borderless).help("Play").accessibilityLabel("Play")
+                        Picker("Sound", selection: $s.copySound) { ForEach(CopySound.allCases) { Text($0.title).tag($0) } }
+                            .labelsHidden().fixedSize()
                     }
                 }
-                .disabled(!s.playSound)
+                .disabled(!s.playSound).partSpot("sound")
             }
         }
-        .formStyle(.grouped)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             accessibility = Paster.isAllowed
         }
     }
 
     private func modifierPicker(_ title: String, _ selection: Binding<FormatID?>, _ sample: PickedColor, _ all: [FormatID]) -> some View {
-        Picker(selection: selection) {
+        PartPicker(title, note: selection.wrappedValue?.resolved.string(sample) ?? String(localized: "Same as Click"), selection: selection) {
             Text("None").tag(FormatID?.none)
             Divider()
             ForEach(all, id: \.self) { Text($0.title).tag(FormatID?.some($0)) }
-        } label: {
-            Text(title)
-            if let f = selection.wrappedValue { Detail(f.resolved.string(sample)).monospaced() } else { Detail("Same as Click") }
         }
     }
 }
@@ -689,76 +422,66 @@ private struct CustomFormatRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                TextField("Name", text: $format.name).textFieldStyle(.roundedBorder).frame(width: 150)
+                TextField("Name", text: $format.name).textFieldStyle(.roundedBorder).frame(minWidth: 70, maxWidth: 150)
                 TextField("Template", text: $format.template).textFieldStyle(.roundedBorder)
                     .font(.system(.body, design: .monospaced))
                 Button(action: onDelete) { Image(systemName: "minus.circle").foregroundStyle(.secondary) }
-                    .buttonStyle(.borderless).help("Remove format")
+                    .buttonStyle(.borderless).help("Remove format").accessibilityLabel("Remove format")
             }
-            Detail(CustomFormat.render(format.template, sample)).monospaced()
+            Text(CustomFormat.render(format.template, sample)).font(.partSmall.monospaced()).foregroundStyle(.secondary)
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 3)
     }
 }
 
 // MARK: - Permissions
 
-private struct PermissionsPane: View {
+private struct PermissionsPage: View {
     @ViewState private var allowed = Permissions.screenRecording
     @ViewState private var accessibilityAllowed = Paster.isAllowed
 
     var body: some View {
-        Form {
-            Section {
+        PartPage("Permissions") {
+            PartCard {
                 LabeledContent {
-                    if allowed {
-                        Text("Allowed").foregroundStyle(.secondary)
-                    } else {
-                        Button("Allow…") { Permissions.requestScreenRecording(); Permissions.openScreenRecordingSettings() }
+                    status(allowed) { Permissions.requestScreenRecording(); Permissions.openScreenRecordingSettings() }
+                } label: {
+                    Text("Screen Recording")
+                    Text("Needed to read colors from the screen. Pixels are only read while the loupe is open.")
+                }
+                .partSpot("screenRecording")
+                LabeledContent {
+                    status(accessibilityAllowed) { Paster.requestAccess(); Paster.openAccessibilitySettings() }
+                } label: {
+                    Text("Accessibility")
+                    Text("Optional. Only needed to paste colors into other apps for you.")
+                }
+                .partSpot("accessibility")
+            }
+            PartCard {
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        Button("Check Again", action: check)
+                        Button("Restart") { relaunch() }
                     }
                 } label: {
-                    Label {
-                        Text("Screen Recording")
-                        Detail("Needed to read colors from the screen. Pixels are only read while the loupe is open.")
-                    } icon: {
-                        Image(systemName: allowed ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                            .foregroundStyle(allowed ? .green : .orange)
-                    }
+                    Text("Just allowed something?")
+                    Text("Sometimes EyeDrop only notices after a restart.")
                 }
-                LabeledContent {
-                    if accessibilityAllowed {
-                        Text("Allowed").foregroundStyle(.secondary)
-                    } else {
-                        Button("Allow…") { Paster.requestAccess(); Paster.openAccessibilitySettings() }
-                    }
-                } label: {
-                    Label {
-                        Text("Accessibility")
-                        Detail("Optional. Only needed to paste colors into other apps for you.")
-                    } icon: {
-                        Image(systemName: accessibilityAllowed ? "checkmark.circle.fill" : "circle.dashed")
-                            .foregroundStyle(accessibilityAllowed ? Color.green : Color.secondary)
-                    }
-                }
-            } header: {
-                Text("Permissions")
-            } footer: {
-                HStack {
-                    Button("Check Again") { allowed = Permissions.screenRecording; accessibilityAllowed = Paster.isAllowed }
-                    Button("Restart EyeDrop") { relaunch() }
-                }
-                .padding(.top, 8)
-                .padding(.leading, -10)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .partSpot("restart")
             }
         }
-        .formStyle(.grouped)
-        .onAppear { allowed = Permissions.screenRecording; accessibilityAllowed = Paster.isAllowed }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            allowed = Permissions.screenRecording
-            accessibilityAllowed = Paster.isAllowed
-        }
+        .onAppear(perform: check)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in check() }
     }
+
+    @ViewBuilder private func status(_ allowed: Bool, ask: @escaping () -> Void) -> some View {
+        if allowed {
+            HStack(spacing: 5) { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityHidden(true); Text("Allowed") }
+        } else { Button("Allow…", action: ask) }
+    }
+
+    private func check() { allowed = Permissions.screenRecording; accessibilityAllowed = Paster.isAllowed }
 
     private func relaunch() {
         let task = Process()
@@ -822,88 +545,21 @@ struct ShortcutRecorder: View {
                     .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
                 Button("Cancel") { model.stop() }
             } else {
-                Button(shortcut?.displayString ?? "Record Shortcut") { model.start { shortcut = $0 } }
+                Button(shortcut?.displayString ?? String(localized: "Record Shortcut")) { model.start { shortcut = $0 } }
                     .font(.system(.callout, design: .monospaced))
                 if shortcut != nil {
                     Button { shortcut = nil } label: { Image(systemName: "minus.circle").foregroundStyle(.secondary) }
                         .buttonStyle(.borderless)
-                        .help("Remove shortcut")
+                        .help("Remove shortcut").accessibilityLabel("Remove shortcut")
                 }
             }
         }
+        .fixedSize()
         .onDisappear { if model.recording { model.stop() } }
     }
 
     private var liveLabel: String {
         let m = Shortcut(keyCode: 0, modifiers: model.liveModifiers).modifierSymbols
-        return m.isEmpty ? "Press shortcut" : m + "…"
-    }
-}
-
-// MARK: - Native chrome helpers (as in Dynamite)
-
-private struct SettingsScrollEdge: ViewModifier {
-    @ViewBuilder func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            content.scrollEdgeEffectStyle(.soft, for: .top)
-        } else {
-            content
-        }
-    }
-}
-
-/// The system's sidebar material, thinned out toward the page.
-private struct SettingsSidebarMaterial: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = StableSidebarMaterialView()
-        view.material = .sidebar
-        view.blendingMode = .behindWindow
-        view.state = .active
-        view.maskImage = Self.mask
-        return view
-    }
-    /// The desktop's colors are denser at the window's edge and thinner toward the page. Eased, so no edge shows.
-    private static let mask: NSImage = {
-        let image = NSImage(size: NSSize(width: 200, height: 4), flipped: false) { rect in
-            let colors = (0...10).map { i -> NSColor in
-                let x = CGFloat(i) / 10, t = x * x * (3 - 2 * x)
-                return NSColor.black.withAlphaComponent(0.72 - 0.30 * t)
-            }
-            NSGradient(colors: colors)?.draw(in: rect, angle: 0)
-            return true
-        }
-        image.resizingMode = .stretch
-        return image
-    }()
-    func updateNSView(_ view: NSVisualEffectView, context: Context) {
-        (view as? StableSidebarMaterialView)?.preserveSidebar()
-    }
-}
-
-/// Keep the native sidebar toggle, but never collapse the sidebar just because the window got narrower.
-private final class StableSidebarMaterialView: NSVisualEffectView {
-    private weak var splitController: NSSplitViewController?
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        DispatchQueue.main.async { [weak self] in self?.preserveSidebar() }
-    }
-    func preserveSidebar() {
-        if let splitController { configure(splitController); return }
-        guard let root = window?.contentView else { return }
-        func find(in view: NSView) -> NSSplitViewController? {
-            if let split = view as? NSSplitView, let owner = split.delegate as? NSSplitViewController { return owner }
-            for child in view.subviews { if let s = find(in: child) { return s } }
-            return nil
-        }
-        if let owner = find(in: root) { configure(owner) }
-    }
-    private func configure(_ controller: NSSplitViewController) {
-        splitController = controller
-        for item in controller.splitViewItems where item.behavior == .sidebar {
-            item.minimumThickness = SidebarEdge.narrowest
-            item.maximumThickness = SidebarEdge.widest
-            item.canCollapseFromWindowResize = false
-            item.collapseBehavior = .preferResizingSiblingsWithFixedSplitView
-        }
+        return m.isEmpty ? String(localized: "Press shortcut") : m + "…"
     }
 }

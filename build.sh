@@ -14,7 +14,7 @@ BIN="$BINDIR/EyeDrop"
 
 # Keep the build cache from growing without bound (it holds every intermediate object).
 if [ -d "$SCRATCH" ] && [ "$(du -sm "$SCRATCH" | cut -f1)" -gt 600 ]; then
-  rm -rf "$SCRATCH/arm64-apple-macosx/debug" "$SCRATCH/repositories" 2>/dev/null || true
+  rm -rf "$SCRATCH/out" "$SCRATCH/release/ModuleCache" "$SCRATCH/arm64-apple-macosx/debug" "$SCRATCH/repositories" 2>/dev/null || true
 fi
 
 # Icon
@@ -38,6 +38,9 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp build/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 mkdir -p "$APP/Contents/Resources/ReleaseNotes" "$APP/Contents/Resources/Licenses"
 cp release-notes/*.md release-notes/releases.txt "$APP/Contents/Resources/ReleaseNotes/"
+cp -R release-notes/de "$APP/Contents/Resources/ReleaseNotes/"
+for l in en de; do plutil -lint -s Resources/$l.lproj/*.strings; done   # a missing semicolon would lose all of them
+cp -R Resources/*.lproj "$APP/Contents/Resources/"
 cp Resources/Licenses/*.txt "$APP/Contents/Resources/Licenses/"
 
 # Sparkle (updates). EyeDrop isn't sandboxed, so it needs no XPC services. Headers and Intel code stay out too.
@@ -49,8 +52,19 @@ for f in Sparkle Autoupdate Updater.app/Contents/MacOS/Updater; do
   lipo "$FW/Versions/B/$f" -thin "$ARCH" -output "$FW/Versions/B/$f"
 done
 
-# The build number is the commit count, so Sparkle always sees a later build as newer.
-BUILD_NUMBER="${EYEDROP_BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
+python3 scripts/sparkle-words "$FW"   # no dashes in the update window's texts
+
+# The build number is the commit count, but never lower than the newest release: Sparkle would offer that older version as
+# an update. The release tags tell without a network, the feed also when tags are missing. EYEDROP_BUILD_NUMBER is for update tests.
+released() {
+  for t in $(git tag -l 'v*' 2>/dev/null); do git rev-list --count "$t"; done
+  curl -fsL --max-time 5 "$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' Resources/Info.plist)" 2>/dev/null | sed -nE 's/.*<sparkle:version>([0-9]+)<.*/\1/p' || true
+}
+if [ -z "${EYEDROP_BUILD_NUMBER:-}" ]; then
+  EYEDROP_BUILD_NUMBER="$( { git rev-list --count HEAD; released; } | sort -n | tail -1)"
+  [ -n "$EYEDROP_BUILD_NUMBER" ] || { echo "No build number: git doesn't answer and there is no release to compare with" >&2; exit 1; }
+fi
+BUILD_NUMBER="$EYEDROP_BUILD_NUMBER"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$APP/Contents/Info.plist"
 xattr -cr "$APP"
 

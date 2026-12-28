@@ -1,1 +1,2 @@
 1.0.0 2026-12-28 The first drop
+1.1.0 2026-12-28 German, and room for your colors

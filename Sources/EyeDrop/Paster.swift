@@ -19,7 +19,7 @@ enum Paster {
     /// Returns false when permission is missing (nothing was pasted).
     @discardableResult
     static func pasteIntoFrontApp(after delay: TimeInterval = 0.12) -> Bool {
-        guard isAllowed else { requestAccess(); return false }
+        guard isAllowed else { Screens.askForPasting(); return false }
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             let src = CGEventSource(stateID: .combinedSessionState)
             let vKey: CGKeyCode = 9

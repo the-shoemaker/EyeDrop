@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// `EyeDrop --selftest <report path>`: draws known colors on screen, picks them through the real
 /// capture + conversion pipeline and reports the error. Used to verify color accuracy.
@@ -72,7 +73,7 @@ enum SelfTest {
                                          p.name as NSString, r.rgb.0, r.rgb.1, r.rgb.2, target.title as NSString,
                                          ColorFormat.hex.string(picked, lowercaseHex: false) as NSString,
                                          ColorFormat.hex.string(srgbPicked, lowercaseHex: false) as NSString,
-                                         srgbPicked.outOfGamut ? " ⚠︎out of gamut" : "", err)
+                                         srgbPicked.outOfGamut ? " (out of gamut)" : "", err)
                     }
                     report += "\nWORST ERROR: \(worst) / 255\n"
                 } catch {
@@ -89,10 +90,47 @@ enum SelfTest {
 
 import ScreenCaptureKit
 
+/// `EyeDrop --snapshot-screens <dir>`: welcome, permissions, update and news, in a window behind the desktop.
+/// The shared code would open a real one in front of everything.
+@MainActor
+enum ScreensSnapshot {
+    static func run(dir: String) {
+        if let look = ProcessInfo.processInfo.environment["EYEDROP_LOOK"] { NSApp.appearance = NSAppearance(named: look == "light" ? .aqua : .darkAqua) }
+        let json = """
+        {"format": 1, "update": {"mac": {"recommended": "9.0.0"}}, "news": [{"id": "test", "platforms": ["mac"], "since": "1.0.0", "from": "2026-01-01", "until": "2099-01-01",
+        "title": {"en": "A test", "de": "Ein Test"}, "text": {"en": "Only for this picture.", "de": "Nur für dieses Bild."}}]}
+        """
+        Task { @MainActor in
+            guard let messages = try? JSONDecoder().decode(AppMessages.self, from: Data(json.utf8)), let update = messages.update["mac"], let news = messages.news.first else { exit(1) }
+            let all: [(String, AppScreens.Screen, CGFloat)] = [("welcome", .welcome, 600), ("accessibility", .permission(Screens.accessibility), 420),
+                ("update", .update(update, required: false), 420), ("required", .update(update, required: true), 420), ("news", .news(news, picture: nil), 420)]
+            for (name, screen, height) in all {
+                let w = SnapshotWindow(contentRect: NSRect(x: 100, y: 100, width: 480, height: height), styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+                w.titleVisibility = .hidden; w.titlebarAppearsTransparent = true; w.isReleasedWhenClosed = false
+                w.contentView = NSHostingView(rootView: AppScreenView(screens: Screens.shared, screen: screen))
+                w.present()
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                await SettingsSnapshot.capture(name: name, dir: dir, window: w)
+                if name == "welcome", let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36) {
+                    _ = w.performKeyEquivalent(with: key)
+                    try? await Task.sleep(nanoseconds: 800_000_000)
+                    await SettingsSnapshot.capture(name: "permissions", dir: dir, window: w)
+                }
+                w.orderOut(nil)
+            }
+            exit(0)
+        }
+    }
+    private final class SnapshotWindow: NSWindow {
+        override var isKeyWindow: Bool { true }
+        override var isMainWindow: Bool { true }
+    }
+}
+
 /// `EyeDrop --snapshot-settings <dir>`: renders every Settings pane to PNGs (for visual checks).
 @MainActor
 enum SettingsSnapshot {
-    static func run(dir: String, collapsed: Bool) {
+    static func run(dir: String) {
         if ProcessInfo.processInfo.environment["EYEDROP_HISTORY_FILE"] != nil {
             let demo: [(Double, Double, Double)] = [(0.231, 0.510, 0.965), (0.937, 0.267, 0.267), (0.133, 0.773, 0.369), (0.98, 0.8, 0.08),
                 (0.545, 0.361, 0.965), (0.06, 0.09, 0.16), (0.96, 0.62, 0.04), (0.93, 0.29, 0.6), (0.02, 0.71, 0.83), (0.4, 0.45, 0.53),
@@ -101,51 +139,83 @@ enum SettingsSnapshot {
                 let p = PickedColor.fromSRGB(c, space: .sRGB)
                 HistoryStore.shared.add(p, copied: ColorFormat.hex.string(p, lowercaseHex: false))
             }
+            // EYEDROP_MANY=1: more than fit on the History page.
+            if ProcessInfo.processInfo.environment["EYEDROP_MANY"] != nil {
+                for i in 0..<60 { let c = NSColor(hue: CGFloat(i) / 60, saturation: 0.55, brightness: 0.85, alpha: 1).usingColorSpace(.sRGB)!
+                    HistoryStore.shared.add(PickedColor.fromSRGB((c.redComponent, c.greenComponent, c.blueComponent), space: .sRGB), copied: "#\(i)") }
+            }
             HistoryStore.shared.togglePin(HistoryStore.shared.entries[3].id)
             HistoryStore.shared.selection = HistoryStore.shared.entries.first?.id
         }
-        SettingsWindowController.shared.show()
+        // EYEDROP_LOOK=light or dark, EYEDROP_SMALL=1 for the smallest window, EYEDROP_SIDEBAR=300 for the width of the sidebar.
+        let env = ProcessInfo.processInfo.environment
+        if let look = env["EYEDROP_LOOK"] { NSApp.appearance = NSAppearance(named: look == "light" ? .aqua : .darkAqua) }
+        if let width = env["EYEDROP_SIDEBAR"].flatMap(Double.init) { UserDefaults.app.set(width, forKey: "settingsSidebarWidth") }
+        let settings = SettingsWindowController.shared, nav = settings.nav
+        settings.show("general")
+        guard let w = settings.currentWindow else { exit(1) }
+        func wait(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
+        // Real wheel events: scrolling by code doesn't show everything a finger does.
+        @MainActor func scroll(_ by: Int32, _ times: Int) async {
+            @MainActor func all(_ v: NSView) -> [NSScrollView] { ((v as? NSScrollView).map { [$0] } ?? []) + v.subviews.flatMap(all) }
+            // The page is the widest one, and a page opened from another one lies on top.
+            guard let page = all(w.contentView!).filter({ $0.frame.width > 320 }).last else { return }
+            for _ in 0..<times {
+                if let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: by, wheel2: 0, wheel3: 0), let event = NSEvent(cgEvent: e) { page.scrollWheel(with: event) }
+                await wait(0.016)
+            }
+            await wait(0.6)
+        }
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 800_000_000)
-            for section in SettingsSection.allCases {
-                SettingsWindowController.shared.show(section: section)
-                try? await Task.sleep(nanoseconds: 700_000_000)
-                await capture(name: section.rawValue, dir: dir)
-            }
-            // About's title bar: just opened, scrolled, back at the top, after switching pages.
-            @MainActor func scrollAbout(to y: CGFloat) async {
-                @MainActor func all(_ v: NSView) -> [NSScrollView] { ((v as? NSScrollView).map { [$0] } ?? []) + v.subviews.flatMap(all) }
-                guard let root = SettingsWindowController.shared.currentWindow?.contentView,
-                      let page = all(root).filter({ $0.frame.width > 350 }).max(by: { $0.frame.width < $1.frame.width }) else { return }
-                page.contentView.scroll(to: NSPoint(x: 0, y: y - page.contentInsets.top)); page.reflectScrolledClipView(page.contentView)
-                try? await Task.sleep(nanoseconds: 500_000_000)
-            }
-            await scrollAbout(to: 330); await capture(name: "about-scrolled", dir: dir)
-            await scrollAbout(to: 0); await capture(name: "about-top-again", dir: dir)
-            await scrollAbout(to: 330)
-            SettingsWindowController.shared.show(section: .general); try? await Task.sleep(nanoseconds: 500_000_000)
-            await scrollAbout(to: 200); await capture(name: "general-scrolled", dir: dir)
-            SettingsWindowController.shared.show(section: .about); try? await Task.sleep(nanoseconds: 500_000_000)
-            await capture(name: "about-reopened", dir: dir)
-
-            // The sidebar at its widest and narrowest, and how the double click brings it back.
-            if let w = SettingsWindowController.shared.currentWindow, let split = SidebarEdge.split(in: w), let side = split.arrangedSubviews.first {
-                SettingsWindowController.shared.show(section: .loupe)
-                w.setContentSize(NSSize(width: SettingsWindowController.minWidth, height: 640))
-                var log = ""
-                for (name, x) in [("widest", CGFloat(900)), ("narrowest", 10)] {
-                    split.setPosition(x, ofDividerAt: 0)
-                    try? await Task.sleep(nanoseconds: 500_000_000)
-                    log += "\(name) \(side.frame.width)\n"
-                    await capture(name: "sidebar-" + name, dir: dir)
+            await wait(0.8)
+            if env["EYEDROP_SMALL"] != nil { w.setContentSize(w.contentMinSize); await wait(0.5) }
+            var log = "window \(w.frame.size), limits \(w.contentMinSize) to \(w.contentMaxSize.width)\n"
+            for page in SettingsRoot.pages.map(\.id) + ["history/all"] + PartAbout.pages {
+                nav.open(page); await wait(0.7)
+                let name = page.replacingOccurrences(of: "/", with: "-")
+                await capture(name: name, dir: dir)
+                // The rest of a long page, and the top again: nothing may stay behind there.
+                for part in 2...4 {
+                    let before = position(in: w)
+                    await scroll(-60, 7)
+                    guard position(in: w) != before else { break }
+                    await capture(name: "\(name)-\(part)", dir: dir)
                 }
-                let edge = SidebarEdge()
-                edge.reset(split, from: side.frame.width)
-                try? await Task.sleep(nanoseconds: 600_000_000)
-                log += "after double click \(side.frame.width)\n"
-                try? log.write(toFile: dir + "/sidebar.txt", atomically: true, encoding: .utf8)
-                w.orderOut(nil)
+                if page == "about" || page == "general" { await scroll(60, 60); await capture(name: name + "-back", dir: dir) }
             }
+
+            // The search: what it finds, and whether every row can be reached.
+            for (name, text) in [("search", "zoom"), ("search-none", "xyzzy")] {
+                nav.text = text; await wait(0.4)
+                await capture(name: name, dir: dir)
+            }
+            nav.text = "haptic"; nav.openChosen(); await wait(0.9)
+            await capture(name: "search-opened", dir: dir)
+            nav.text = ""
+            var missing: [String] = []
+            let entries = SettingsEntries.all
+            for entry in entries {
+                nav.open(entry); await wait(0.75)
+                let spot = entry.needs?.spot ?? entry.spot
+                if nav.page != entry.page || spot.map({ !nav.sees($0) || nav.lit != $0 }) == true { missing.append(entry.id) }
+            }
+            let doubles = Dictionary(grouping: entries, by: \.id).filter { $0.value.count > 1 }.keys
+            log += "\(entries.count) entries, \(missing.count) not reached \(missing), double \(Array(doubles))\n"
+
+            // ⌃⌘S, and ⌘F while the sidebar is closed.
+            nav.open("general"); await wait(0.5)
+            toggleSidebar(); await wait(0.8)
+            await capture(name: "sidebar-closed", dir: dir)
+            log += "closed, remembered \(UserDefaults.app.bool(forKey: "settingsSidebarClosed"))\n"
+            if let f = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: "f", charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3) { _ = w.performKeyEquivalent(with: f) }
+            await wait(0.8)
+            log += "after ⌘F: remembered as closed \(UserDefaults.app.bool(forKey: "settingsSidebarClosed")), typing goes to the field \(w.firstResponder is NSText)\n"
+
+            // As wide as it gets, with another page.
+            w.setContentSize(NSSize(width: SettingsWindowController.maxWidth, height: 640)); nav.open("history"); await wait(0.6)
+            await capture(name: "large-history", dir: dir)
+            try? log.write(toFile: dir + "/log.txt", atomically: true, encoding: .utf8)
+            w.orderOut(nil)
             FloatingHistoryPanel.shared.show()
             try? await Task.sleep(nanoseconds: 900_000_000)
             try? "panel: \(String(describing: FloatingHistoryPanel.shared.window?.frame)) visible: \(FloatingHistoryPanel.shared.isVisible)".write(toFile: dir + "/panel.txt", atomically: true, encoding: .utf8)
@@ -155,6 +225,15 @@ enum SettingsSnapshot {
             await capture(name: "floating-contrast", dir: dir, window: FloatingHistoryPanel.shared.window)
             exit(0)
         }
+    }
+
+    /// The button beside the window buttons, as a click would.
+    static func toggleSidebar() {
+        (SettingsWindowController.shared.currentWindow?.titlebarAccessoryViewControllers.first?.view.subviews.first as? NSButton)?.performClick(nil)
+    }
+    private static func position(in window: NSWindow) -> CGFloat {
+        func all(_ v: NSView) -> [NSScrollView] { ((v as? NSScrollView).map { [$0] } ?? []) + v.subviews.flatMap(all) }
+        return all(window.contentView!).filter { $0.frame.width > 320 }.last?.contentView.bounds.minY ?? 0
     }
 
     static func capture(name: String, dir: String, window: NSWindow? = nil) async {
@@ -361,7 +440,8 @@ enum LoupeRender {
         w.sharingType = .readOnly
         w.configure(diameter: d, shape: Settings.shared.loupeShape)
         if let f = NSScreen.main?.frame { w.center(on: NSPoint(x: f.midX, y: f.midY)) }
-        w.loupe.update(image: crop, n: n, ppp: ppp, sample: 1, showGrid: true, ringColor: ring, label: label)
+        w.loupe.update(image: crop, n: n, ppp: ppp, sample: 1, showGrid: true, ringColor: ring,
+                       symbols: ProcessInfo.processInfo.environment["EYEDROP_SYMBOLS"]?.split(separator: ",").map(String.init) ?? [], label: label)
         w.present()
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 700_000_000)

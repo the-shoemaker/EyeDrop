@@ -14,10 +14,13 @@ extension UserDefaults {
 final class Updater: NSObject, ObservableObject, @preconcurrency SPUStandardUserDriverDelegate {
     static let shared = Updater()
 
-    @Published private(set) var canCheck = false
+    /// Sparkle is at work, or its window is open.
+    @Published private(set) var isChecking = false
     @Published private(set) var lastChecked: Date?
     /// Set when a scheduled check found an update that waits in the menu bar menu instead of opening a window.
-    @Published private(set) var availableVersion: String?
+    @Published private(set) var availableVersion: String? {
+        didSet { SettingsWindowController.shared.nav.dots = availableVersion == nil ? [] : ["about"] }   // the dot next to About
+    }
     @Published private(set) var problem: String?
     @Published var automaticallyChecks = true { didSet { controller?.updater.automaticallyChecksForUpdates = automaticallyChecks } }
     @Published var automaticallyDownloads = false { didSet { controller?.updater.automaticallyDownloadsUpdates = automaticallyDownloads } }
@@ -38,7 +41,7 @@ final class Updater: NSObject, ObservableObject, @preconcurrency SPUStandardUser
         controller = c
         observations = [
             c.updater.observe(\.canCheckForUpdates, options: [.initial, .new]) { [weak self] u, _ in
-                DispatchQueue.main.async { self?.canCheck = u.canCheckForUpdates }
+                DispatchQueue.main.async { self?.isChecking = !u.canCheckForUpdates }
             },
             c.updater.observe(\.lastUpdateCheckDate, options: [.initial, .new]) { [weak self] u, _ in
                 DispatchQueue.main.async { self?.lastChecked = u.lastUpdateCheckDate }
@@ -68,48 +71,36 @@ final class Updater: NSObject, ObservableObject, @preconcurrency SPUStandardUser
     func standardUserDriverWillFinishUpdateSession() { availableVersion = nil }
 }
 
-/// One entry of the version history, from the `release-notes` folder bundled with the app.
-struct Release: Identifiable {
-    struct Group: Identifiable {
-        let title: String
-        var notes: [String]
-        var id: String { title }
-        var symbol: String {
-            switch title {
-            case "New": "sparkles"
-            case "Better": "wand.and.rays"
-            case "Fixed": "checkmark.circle"
-            default: "circle"
-            }
-        }
-    }
-    let version: String
-    let date: Date?
-    let headline: String
-    let groups: [Group]
-    var id: String { version }
+/// The version history, from the `release-notes` folder bundled with the app.
+typealias Release = PartApp.Release
 
-    static let all: [Release] = load(from: Bundle.main.resourceURL?.appendingPathComponent("ReleaseNotes"))
+extension PartApp.Release {
+    /// EYEDROP_NOTES shows other notes in test runs, to see how the pages look with many versions.
+    static let all: [Release] = load(from: UserDefaults.testSuite == nil ? bundled : ProcessInfo.processInfo.environment["EYEDROP_NOTES"].map { URL(fileURLWithPath: $0) } ?? bundled)
+    private static let bundled = Bundle.main.resourceURL?.appendingPathComponent("ReleaseNotes")
 
     /// Newest first. `releases.txt` has a line per version (`1.0.0 2026-12-28 Headline`), `<version>.md` its notes:
-    /// bullets under `### New`, `### Better` and `### Fixed`.
-    static func load(from dir: URL?) -> [Release] {
-        guard let dir, let index = try? String(contentsOf: dir.appendingPathComponent("releases.txt"), encoding: .utf8) else { return [] }
-        let parser = DateFormatter()
-        parser.locale = Locale(identifier: "en_US_POSIX")
-        parser.dateFormat = "yyyy-MM-dd"
-        return index.split(separator: "\n").compactMap { line -> Release? in
-            let parts = line.split(separator: " ", maxSplits: 2).map(String.init)
-            guard parts.count == 3, let text = try? String(contentsOf: dir.appendingPathComponent(parts[0] + ".md"), encoding: .utf8) else { return nil }
-            var groups: [Group] = []
-            for line in text.split(separator: "\n") {
-                if line.hasPrefix("### ") {
-                    groups.append(Group(title: String(line.dropFirst(4)), notes: []))
-                } else if line.hasPrefix("- "), !groups.isEmpty {
-                    groups[groups.count - 1].notes.append(String(line.dropFirst(2)))
-                }
+    /// bullets under `### New`, `### Better` and `### Fixed`. The same files in the folder `de` are the German ones;
+    /// a version that isn't there stays English.
+    static func load(from dir: URL?, language: String = AppScreenWords.language) -> [Release] {
+        guard let dir else { return [] }
+        func lines(_ file: String, in folder: URL) -> [String]? {
+            (try? String(contentsOf: folder.appendingPathComponent(file), encoding: .utf8))?.split(separator: "\n").map(String.init)
+        }
+        func headlines(in folder: URL) -> [String: (day: String, headline: String)] {
+            Dictionary((lines("releases.txt", in: folder) ?? []).compactMap { line in
+                let parts = line.split(separator: " ", maxSplits: 2).map(String.init)
+                return parts.count == 3 ? (parts[0], (parts[1], parts[2])) : nil
+            }) { first, _ in first }
+        }
+        let own = dir.appendingPathComponent(language), translated = headlines(in: own)
+        return headlines(in: dir).compactMap { version, line -> Release? in
+            guard let text = (translated[version] == nil ? nil : lines(version + ".md", in: own)) ?? lines(version + ".md", in: dir) else { return nil }
+            var notes: [String: [String]] = [:], group = ""
+            for line in text {
+                if line.hasPrefix("### ") { group = String(line.dropFirst(4)) } else if line.hasPrefix("- ") { notes[group, default: []].append(String(line.dropFirst(2))) }
             }
-            return Release(version: parts[0], date: parser.date(from: parts[1]), headline: parts[2], groups: groups)
+            return Release(version, day: line.day, headline: translated[version]?.headline ?? line.headline, new: notes["New"] ?? [], better: notes["Better"] ?? [], fixed: notes["Fixed"] ?? [])
         }
         .sorted { $0.version.compare($1.version, options: .numeric) == .orderedDescending }
     }
