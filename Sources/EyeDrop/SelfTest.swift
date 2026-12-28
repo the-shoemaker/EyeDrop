@@ -104,6 +104,7 @@ enum ScreensSnapshot {
             guard let messages = try? JSONDecoder().decode(AppMessages.self, from: Data(json.utf8)), let update = messages.update["mac"], let news = messages.news.first else { exit(1) }
             let all: [(String, AppScreens.Screen, CGFloat)] = [("welcome", .welcome, 600), ("accessibility", .permission(Screens.accessibility), 420),
                 ("update", .update(update, required: false), 420), ("required", .update(update, required: true), 420), ("news", .news(news, picture: nil), 420)]
+            Updater.shared.automaticallyChecks = false   // as for a new user, so the welcome asks about it
             for (name, screen, height) in all {
                 let w = SnapshotWindow(contentRect: NSRect(x: 100, y: 100, width: 480, height: height), styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
                 w.titleVisibility = .hidden; w.titlebarAppearsTransparent = true; w.isReleasedWhenClosed = false
@@ -111,10 +112,14 @@ enum ScreensSnapshot {
                 w.present()
                 try? await Task.sleep(nanoseconds: 700_000_000)
                 await SettingsSnapshot.capture(name: name, dir: dir, window: w)
-                if name == "welcome", let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36) {
-                    _ = w.performKeyEquivalent(with: key)
-                    try? await Task.sleep(nanoseconds: 800_000_000)
-                    await SettingsSnapshot.capture(name: "permissions", dir: dir, window: w)
+                if name == "welcome" {
+                    for page in ["updates", "permissions"] {
+                        guard let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36) else { break }
+                        _ = w.performKeyEquivalent(with: key)
+                        try? await Task.sleep(nanoseconds: 800_000_000)
+                        await SettingsSnapshot.capture(name: page, dir: dir, window: w)
+                    }
+                    try? "updates on after yes: \(Updater.shared.automaticallyChecks)\n".write(toFile: dir + "/log.txt", atomically: true, encoding: .utf8)
                 }
                 w.orderOut(nil)
             }
@@ -236,22 +241,15 @@ enum SettingsSnapshot {
         return all(window.contentView!).filter { $0.frame.width > 320 }.last?.contentView.bounds.minY ?? 0
     }
 
+    /// The app's own window, which needs no permission. ScreenCaptureKit does, and macOS gives that to the installed app only,
+    /// not to a build with another signature. The SDK hides this older function, the system still has it.
     static func capture(name: String, dir: String, window: NSWindow? = nil) async {
+        typealias WindowImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
         guard let w = window ?? SettingsWindowController.shared.currentWindow else { return }
-        do {
-            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-            guard let scw = content.windows.first(where: { Int($0.windowID) == w.windowNumber }) else { return }
-            let filter = SCContentFilter(desktopIndependentWindow: scw)
-            let cfg = SCStreamConfiguration()
-            cfg.showsCursor = false
-            cfg.width = Int(filter.contentRect.width * CGFloat(filter.pointPixelScale))
-            cfg.height = Int(filter.contentRect.height * CGFloat(filter.pointPixelScale))
-            let img = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
-            let rep = NSBitmapImageRep(cgImage: img)
-            try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
-        } catch {
-            NSLog("snapshot failed: \(error)")
-        }
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
+              let img = unsafeBitCast(symbol, to: WindowImage.self)(.null, 1 << 3, UInt32(w.windowNumber), 1 << 0 | 1 << 3)?.takeRetainedValue()   // only this window, no shadow, full resolution
+        else { NSLog("snapshot failed: \(name)"); return }
+        try? NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
     }
 }
 

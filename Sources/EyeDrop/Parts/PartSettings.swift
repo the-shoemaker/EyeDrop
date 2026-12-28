@@ -98,7 +98,7 @@ private struct PartSearch: ViewModifier {
                 ScrollView {
                     PartHits(nav: nav).padding(.horizontal, PartStyle.margin).padding(.vertical, 8).frame(maxWidth: PartStyle.column).frame(maxWidth: .infinity)
                 }
-                .background(.background)
+                .partSoftTop().background(.background)
             }
         }
         .searchable(text: $nav.text, placement: .navigationBarDrawer(displayMode: .always), prompt: partSay("Search Settings", "Einstellungen durchsuchen"))

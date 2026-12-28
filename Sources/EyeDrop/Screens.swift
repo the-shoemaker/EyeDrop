@@ -18,7 +18,9 @@ enum Screens {
         update: { Updater.shared.checkForUpdates() },
         mayShow: { !PickerController.shared.isActive },
         // Test runs never talk to the network.
-        mayFetch: { UserDefaults.testSuite == nil && Updater.shared.automaticallyChecks })
+        mayFetch: { UserDefaults.testSuite == nil && Updater.shared.automaticallyChecks },
+        // The welcome asks new users. The updater must have started before `start(isNewUser:)`, or the answer is lost.
+        automaticUpdates: ({ Updater.shared.automaticallyChecks }, { Updater.shared.automaticallyChecks = $0 }))
 
     static let screenRecording = AppPermission(
         id: "screen-recording", symbol: "rectangle.dashed.badge.record", title: String(localized: "Screen Recording"),

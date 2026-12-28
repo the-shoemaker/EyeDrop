@@ -23,7 +23,7 @@ struct AboutPage: View {
             .init("On your Mac", "EyeDrop has no accounts, no analytics and no tracking."),
             .init("Your screen", "It reads the screen only while the loupe is open. The pictures stay in memory and are never saved or sent anywhere."),
             .init("Your colors", "Your color history and settings stay on this Mac. You can clear the history or turn it off in the settings."),
-            .init("What it connects to", "EyeDrop connects to two places. It looks for updates on GitHub and downloads them there. And when you open its window or menu, it looks for notices on nsbmedia.ch, once a day at most. That server receives your IP address and the name of the file, like with any website, and nothing else about you. “Check Automatically” under Updates turns both off."),
+            .init("What it connects to", "EyeDrop connects to two places. It looks for updates on GitHub and downloads them there. And when you open its window or menu, it looks for notices on nsbmedia.ch, once a day at most. That server receives your IP address and the name of the file, like with any website, and nothing else about you. “Check Automatically” under Updates turns both on or off."),
         ],
         policy: URL(string: "https://nsbmedia.ch/datenschutz/eyedrop"),
         credits: [

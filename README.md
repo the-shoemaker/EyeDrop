@@ -44,7 +44,7 @@ The second line is for current versions of Homebrew, which ask before they use a
 
 **Or download** [EyeDrop.zip](../../releases/latest/download/EyeDrop.zip), unzip it and move EyeDrop to your Applications folder.
 
-Every release is signed and notarized by Apple. EyeDrop updates itself, and you can turn that off under About. It needs macOS 14 or later and a Mac with Apple silicon.
+Every release is signed and notarized by Apple. The first time you open it, EyeDrop asks whether it may look for updates by itself. You can change that under About. It needs macOS 14 or later and a Mac with Apple silicon.
 
 On the first start, EyeDrop asks for Screen Recording. It needs that to read the colors on your screen. It has no Dock icon: open it again from Spotlight or Finder to get to the settings, or turn on the menu bar icon there.
 
@@ -120,7 +120,7 @@ I tested ten known colors on a built-in display. Nine came back exactly, and pur
 
 - No accounts, no analytics, no tracking.
 - EyeDrop reads the screen only while the loupe is open. Those pictures are never saved or sent anywhere, and your history stays on your Mac.
-- It connects to GitHub to look for updates, and once a day at most to nsbmedia.ch to look for notices. That server receives your IP address and the name of the file, nothing else about you. Turning off "Check Automatically" under About stops both.
+- If you allow it, EyeDrop looks for updates on GitHub, and once a day at most for notices on nsbmedia.ch. That server receives your IP address and the name of the file, nothing else about you. "Check Automatically" under About turns both on or off.
 - The full text is in the [privacy policy](https://nsbmedia.ch/datenschutz/eyedrop).
 
 ## Known limits
