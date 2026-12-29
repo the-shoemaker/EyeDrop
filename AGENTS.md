@@ -5,6 +5,10 @@ A native macOS color picker. Swift, AppKit and SwiftUI, built with SwiftPM and t
 ## Build
 
 - `./build.sh` makes `build/EyeDrop.app`, `./build.sh install` puts it into /Applications. Build products go to `~/Library/Caches/EyeDrop-build`.
+- The newest state is always installed on the user's Mac, so that they can test it: after every batch of changes, and in between when there is something worth trying. Not a release: no push, tag or new version number.
+  1. `./build.sh`, then the unit tests.
+  2. `apple-release notarize build/EyeDrop.app --out <temporary folder>`. `./build.sh install` signs differently, and macOS then takes away Screen Recording and Open at Login.
+  3. Quit the installed app, replace it with the unpacked one, open it with `open -g` and delete the temporary copies. Wait if the user is picking a color right now.
 - Keep `--build-system native`: the default one stamps an old SDK into the binary, and macOS then draws the old design.
 - The Command Line Tools lack the `@State` macro. Use `private typealias ViewState<Value> = SwiftUI.State<Value>`.
 
