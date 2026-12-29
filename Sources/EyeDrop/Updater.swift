@@ -79,7 +79,7 @@ extension PartApp.Release {
     static let all: [Release] = load(from: UserDefaults.testSuite == nil ? bundled : ProcessInfo.processInfo.environment["EYEDROP_NOTES"].map { URL(fileURLWithPath: $0) } ?? bundled)
     private static let bundled = Bundle.main.resourceURL?.appendingPathComponent("ReleaseNotes")
 
-    /// Newest first. `releases.txt` has a line per version (`1.0.0 2026-12-28 Headline`), `<version>.md` its notes:
+    /// Newest first. `releases.txt` has a line per version (`1.0.0 2026-12-28T17:59 Headline`, Swiss time), `<version>.md` its notes:
     /// bullets under `### New`, `### Better` and `### Fixed`. The same files in the folder `de` are the German ones;
     /// a version that isn't there stays English.
     static func load(from dir: URL?, language: String = AppScreenWords.language) -> [Release] {

@@ -158,17 +158,19 @@ enum UnitTests {
         for v in ["1.2.0", "1.10.0", "1.9.1"] {
             try? "### New\n- One\n- Two\n\n### Fixed\n- Three \(v)\n".write(to: rn.appendingPathComponent("\(v).md"), atomically: true, encoding: .utf8)
         }
-        try? "1.2.0 2026-12-01 A\n1.10.0 2026-12-28 Two words\n1.9.1 2026-12-02 B\n".write(to: rn.appendingPathComponent("releases.txt"), atomically: true, encoding: .utf8)
+        try? "1.2.0 2026-12-01 A\n1.10.0 2026-12-28T17:59 Two words\n1.9.1 2026-12-02 B\n".write(to: rn.appendingPathComponent("releases.txt"), atomically: true, encoding: .utf8)
         try? FileManager.default.createDirectory(at: rn.appendingPathComponent("de"), withIntermediateDirectories: true)
-        try? "1.10.0 2026-12-28 Zwei Worte\n".write(to: rn.appendingPathComponent("de/releases.txt"), atomically: true, encoding: .utf8)
+        try? "1.10.0 2026-12-28T17:59 Zwei Worte\n".write(to: rn.appendingPathComponent("de/releases.txt"), atomically: true, encoding: .utf8)
         try? "### Fixed\n- Drei\n".write(to: rn.appendingPathComponent("de/1.10.0.md"), atomically: true, encoding: .utf8)
         let releases = Release.load(from: rn, language: "en"), translated = Release.load(from: rn, language: "de")
         check("Version history sorts by number", releases.map(\.version) == ["1.10.0", "1.9.1", "1.2.0"], "\(releases.map(\.version))")
-        check("Version history reads headline, date and groups", releases.first?.headline == "Two words" && releases.first?.day.map(PartDate.day) == "28.12.2026"
+        check("Version history reads headline, date and groups", releases.first?.headline == "Two words" && releases.first?.day == ISO8601DateFormatter().date(from: "2026-12-28T16:59:00Z")
               && releases.first?.new == ["One", "Two"] && releases.first?.better == [] && releases.first?.fixed == ["Three 1.10.0"])
+        check("A version shows its time if it is known", releases.map(\.hasTime) == [true, false, false])
         check("German notes, and English where there are none", translated.map(\.headline) == ["Zwei Worte", "B", "A"] && translated.first?.fixed == ["Drei"] && translated.first?.new == [], "\(translated.map(\.headline))")
         try? FileManager.default.removeItem(at: rn)
         let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+        check("Every bundled version has day and time", Release.all.allSatisfy(\.hasTime))
         check("Bundled notes cover this version", Release.all.first?.version == current && Release.all.first.map { $0.new + $0.better + $0.fixed }?.isEmpty == false, "\(Release.all.map(\.version))")
 
         log += "\n\(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")\n"

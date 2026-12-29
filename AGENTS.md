@@ -47,7 +47,7 @@ open -g -n -W --env EYEDROP_PREFS_SUITE=eyedrop.test --env EYEDROP_HISTORY_FILE=
 - Settings, About page and release notes in the app follow `references/app-settings.md` in the `apple-release` skill, like viebTune and viebView. Check its list after every change there.
 - Use the `apple-release` skill for every release. macOS: GitHub and Homebrew (cask `eyedrop` in `the-shoemaker/homebrew-tap`), tag `vX.Y.Z`.
 - The version is in `Resources/Info.plist`. The build number is the commit count, set by `build.sh`, and never lower than the newest release.
-- Version history: a line in `release-notes/releases.txt` (`1.1.0 2027-01-15 Headline`) and `release-notes/<version>.md` with bullets under `### New`, `### Better` or `### Fixed`. The app, the update window and GitHub all show these. German: the same files in `release-notes/de`.
+- Version history: a line in `release-notes/releases.txt` (`1.1.0 2027-01-15T17:59 Headline`, day and time in Switzerland) and `release-notes/<version>.md` with bullets under `### New`, `### Better` or `### Fixed`. The app, the update window and GitHub all show these. German: the same files in `release-notes/de`.
 - Third number: fixes and polish. Second: new features. First: large redesign or breaking change.
 - After finishing work, compare with the last release tag. If a release is worthwhile, recommend it with version number and reason, then wait. Never raise the version, tag or publish without the user's OK.
 - "Just release the Mac version" means a quick macOS release with the third number raised.

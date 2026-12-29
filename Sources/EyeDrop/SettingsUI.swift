@@ -104,7 +104,7 @@ private struct GeneralPage: View {
                 shortcut("Show history", s.showMenuBarIcon ? String(localized: "Opens the menu bar popover.") : String(localized: "Opens a floating window."), $s.historyShortcut, .history).partSpot("showHistory")
                 shortcut("Compare with last pick", String(localized: "Split ring: your last color vs. the live one, with ΔE difference."), $s.compareShortcut, .compare).partSpot("compare")
                 shortcut("Pick text and background", String(localized: "Picks two colors, then shows the contrast checker."), $s.contrastShortcut, .contrastPair).partSpot("pickBoth")
-                LabeledContent("Pick a color now") { Button("Pick Color") { startPicking() } }.partSpot("pickNow")
+                PartAction("Pick a color now", "Pick Color") { startPicking() }.partSpot("pickNow")
             }
             PartCard("Startup", note: "EyeDrop has no Dock icon. Open it again from Spotlight or Finder to show these settings.") {
                 PartLogin()
@@ -113,11 +113,11 @@ private struct GeneralPage: View {
                     Text("Click the icon for history and contrast; right-click for the menu.")
                 }
                 .partSpot("menuBar")
-                LabeledContent("Welcome") { Button("Show Welcome Again") { Screens.shared.show(.welcome) } }.partSpot("welcome")
             }
             PartCard("While picking") {
                 ForEach(PickingKey.all) { key in LabeledContent { Text(key.keys) } label: { Text(key.title) }.partSpot(key.id) }
             }
+            PartWelcomeAgain { Screens.shared.show(.welcome) }
         }
     }
 

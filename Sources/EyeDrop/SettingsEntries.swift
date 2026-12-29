@@ -27,7 +27,7 @@ enum SettingsEntries {
             entry("Pick a color now", page: "general", section: "Shortcut", also: "try, ausprobieren, testen", spot: "pickNow"),
             entry("Open at Login", page: "general", section: "Startup", also: "start automatically, autostart, launch at startup, boot, automatisch starten, Anmeldung, hochfahren", spot: "login"),
             entry("Show in menu bar", page: "general", section: "Startup", also: "menu bar icon, hide icon, status item, dock, Menüleiste, Symbol ausblenden", spot: "menuBar"),
-            entry("Show Welcome Again", page: "general", section: "Startup", also: "introduction, tour, start, help, Einführung, Willkommen, Hilfe", spot: "welcome"),
+            entry("Show Welcome Again", page: "general", also: "introduction, tour, start, help, Einführung, Willkommen, Hilfe", spot: "welcome"),
         ] + picking
     }
 

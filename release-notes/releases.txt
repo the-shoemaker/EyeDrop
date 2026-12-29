@@ -1,3 +1,3 @@
-1.0.0 2026-12-28 The first drop
-1.1.0 2026-12-28 German, and room for your colors
-1.1.1 2026-12-28 Permissions that keep themselves up to date
+1.0.0 2026-12-28T03:44 The first drop
+1.1.0 2026-12-28T05:57 German, and room for your colors
+1.1.1 2026-12-28T07:10 Permissions that keep themselves up to date
