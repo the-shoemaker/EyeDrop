@@ -22,7 +22,7 @@ open -g -n -W --env EYEDROP_PREFS_SUITE=eyedrop.test --env EYEDROP_HISTORY_FILE=
 ```
 
 - `--unit-tests <file>`
-- `--snapshot-settings <folder>`: every settings page, the search, the sidebar sliding and the floating window. Also opens every search entry and reports the ones it can't reach in `log.txt`. More variables: `EYEDROP_LOOK=light` or `dark`, `EYEDROP_SMALL=1`, `EYEDROP_SIDEBAR=300` for the widest sidebar, `EYEDROP_MANY=1` for a long history, `EYEDROP_NOTES=<folder>` for other release notes.
+- `--snapshot-settings <folder>`: every settings page, the search, the sidebar sliding and the floating window. Also opens every search entry and reports the ones it can't reach in `log.txt`. `search-way-…` shows the way from a result to a row far down, picture by picture. More variables: `EYEDROP_LOOK=light` or `dark`, `EYEDROP_SMALL=1`, `EYEDROP_SIDEBAR=300` for the widest sidebar, `EYEDROP_MANY=1` for a long history, `EYEDROP_NOTES=<folder>` for other release notes.
 - Any of them in German: `-AppleLanguages "(de)"` at the end. Look at both languages at the smallest size.
 - `--record-sidebar <folder>`: every frame while the sidebar closes and opens, at the smallest and the usual window size. Look at them after each change to the settings window.
 - `--snapshot-screens <folder>`: welcome, the question about updates, permissions, update and news

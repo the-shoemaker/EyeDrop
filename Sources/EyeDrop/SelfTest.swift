@@ -204,6 +204,24 @@ enum SettingsSnapshot {
                 let spot = entry.needs?.spot ?? entry.spot
                 if nav.page != entry.page || spot.map({ !nav.sees($0) || nav.lit != $0 }) == true { missing.append(entry.id) }
             }
+            // The way from a result to the last row of a long page, picture by picture: into a page that opens for it, and down one that is open already.
+            if let last = entries.last(where: { $0.page == "general" && $0.spot == "welcome" }) {
+                for (way, start) in [("new", "history"), ("open", "general")] {
+                    nav.open(start == "general" ? "history" : "about"); await wait(0.6)
+                    nav.open(start); await wait(0.9)
+                    var pictures: [CGImage] = [], steps: [String] = []
+                    let began = Date()
+                    nav.open(last)
+                    while Date().timeIntervalSince(began) < 1.1 {
+                        let time = Int(Date().timeIntervalSince(began) * 1000)
+                        if let picture = picture(of: w) { pictures.append(picture); steps.append("\(time):\(Int(position(in: w)))\(nav.lit == nil ? "" : "*")") }
+                        await wait(0.012)
+                    }
+                    for (i, picture) in pictures.enumerated() { save(picture, "search-way-\(way)-\(String(format: "%02d", i))", dir) }
+                    log += "way to a row, \(way) page (ms:position, * lit): \(steps.joined(separator: " "))\n"
+                    await wait(1.5)
+                }
+            }
             let doubles = Dictionary(grouping: entries, by: \.id).filter { $0.value.count > 1 }.keys
             log += "\(entries.count) entries, \(missing.count) not reached \(missing), double \(Array(doubles))\n"
 
@@ -244,12 +262,17 @@ enum SettingsSnapshot {
     /// The app's own window, which needs no permission. ScreenCaptureKit does, and macOS gives that to the installed app only,
     /// not to a build with another signature. The SDK hides this older function, the system still has it.
     static func capture(name: String, dir: String, window: NSWindow? = nil) async {
-        typealias WindowImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
         guard let w = window ?? SettingsWindowController.shared.currentWindow else { return }
-        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
-              let img = unsafeBitCast(symbol, to: WindowImage.self)(.null, 1 << 3, UInt32(w.windowNumber), 1 << 0 | 1 << 3)?.takeRetainedValue()   // only this window, no shadow, full resolution
-        else { NSLog("snapshot failed: \(name)"); return }
-        try? NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
+        guard let picture = picture(of: w) else { NSLog("snapshot failed: \(name)"); return }
+        save(picture, name, dir)
+    }
+    private static func picture(of w: NSWindow) -> CGImage? {
+        typealias WindowImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
+        return unsafeBitCast(symbol, to: WindowImage.self)(.null, 1 << 3, UInt32(w.windowNumber), 1 << 0 | 1 << 3)?.takeRetainedValue()   // only this window, no shadow, full resolution
+    }
+    private static func save(_ picture: CGImage, _ name: String, _ dir: String) {
+        try? NSBitmapImageRep(cgImage: picture).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
     }
 }
 
