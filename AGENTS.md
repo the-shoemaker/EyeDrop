@@ -25,6 +25,7 @@ open -g -n -W --env EYEDROP_PREFS_SUITE=eyedrop.test --env EYEDROP_HISTORY_FILE=
 - `--snapshot-settings <folder>`: every settings page, the search, the sidebar sliding and the floating window. Also opens every search entry and reports the ones it can't reach in `log.txt`. `search-way-…` shows the way from a result to a row far down, picture by picture. More variables: `EYEDROP_LOOK=light` or `dark`, `EYEDROP_SMALL=1`, `EYEDROP_SIDEBAR=300` for the widest sidebar, `EYEDROP_MANY=1` for a long history, `EYEDROP_NOTES=<folder>` for other release notes.
 - Any of them in German: `-AppleLanguages "(de)"` at the end. Look at both languages at the smallest size.
 - `--record-sidebar <folder>`: every frame while the sidebar closes and opens, at the smallest and the usual window size. Look at them after each change to the settings window.
+- `--test-closing <file>`: closes the floating window, the popover and the pill and opens them again at once, behind the desktop picture.
 - `--snapshot-screens <folder>`: welcome, the question about updates, permissions, update and news
 - `--render-loupe <image> <x> <y> <pixels across> <out.png>`: the loupe over a picture. `EYEDROP_SYMBOLS=snowflake,…` adds the signs in its label.
 - `--flow-tests`, `--test-arrows`, `--test-pick`, `--selftest`, `--snapshot-loupe`, `--snapshot-pill` use the real screen and move the pointer. Ask before running them.
@@ -36,6 +37,7 @@ open -g -n -W --env EYEDROP_PREFS_SUITE=eyedrop.test --env EYEDROP_HISTORY_FILE=
 - One plain list in the sidebar, no group titles.
 - A setting is a normal row in a `PartCard`. It needs an entry in `SettingsEntries.swift` with words in both languages, and `.partSpot("…")` with the same name on its row.
 - A list that scrolls under something fixed runs out softly: `PartFadingScroll`.
+- Nothing waits for an animation: what was pressed happens at once, and what is closing can be opened again in the same moment. No guessed waits after closing, no locks while something moves, nothing that only happens in a `completion`. The whole rule is in the README of `AppParts`.
 - No emojis or signs like them, SF Symbols instead.
 - No colored icon badges and no lines under the title bar.
 

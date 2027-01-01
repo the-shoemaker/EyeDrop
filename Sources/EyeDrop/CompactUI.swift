@@ -116,7 +116,7 @@ struct HistoryCompactView: View {
 
             Button {
                 onDismiss()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { PickerController.shared.begin(mode: .contrastPair) }
+                PickerController.shared.beginNext(mode: .contrastPair)
             } label: {
                 Label("Pick Both Colors", systemImage: "eyedropper").font(.system(size: 13, weight: .medium))
                     .frame(maxWidth: .infinity, minHeight: 34)
@@ -171,7 +171,7 @@ private struct CompactHeader: View {
             Spacer(minLength: 0)
             InkButton(symbol: "eyedropper", ink: ink, help: String(localized: "Pick a color")) {
                 onDismiss()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { PickerController.shared.begin() }
+                PickerController.shared.beginNext()
             }
             InkButton(symbol: "gearshape", ink: ink, help: String(localized: "Open in Settings")) {
                 onDismiss()

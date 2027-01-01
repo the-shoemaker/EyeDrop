@@ -65,6 +65,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             AppWindowSnapshot.run(app: args[i + 1], path: args[i + 2])
             return
         }
+        if let i = args.firstIndex(of: "--test-closing"), i + 1 < args.count {
+            ClosingTest.run(path: args[i + 1])
+            return
+        }
         if let i = args.firstIndex(of: "--test-arrows"), i + 1 < args.count {
             ArrowTest.run(path: args[i + 1])
             return
@@ -104,7 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Opening the app again while it's already running (Finder, Spotlight, `open`) shows Settings.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if PickerController.shared.isActive { PickerController.shared.cancel() }
+        if PickerController.shared.isActive { PickerController.shared.cancel(restoreFocus: false) }
         SettingsWindowController.shared.show()
         return false
     }
@@ -167,8 +171,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func showAbout() { SettingsWindowController.shared.show("about") }
     @objc func showSettings() { SettingsWindowController.shared.show() }
-    @objc func pickColor() {
-        // Let the menu finish closing first.
-        DispatchQueue.main.async { PickerController.shared.begin() }
-    }
+    @objc func pickColor() { PickerController.shared.beginNext() }
 }

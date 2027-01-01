@@ -67,6 +67,10 @@ final class PickerController {
 
     func toggle() { isActive ? cancel() : begin() }
 
+    /// From a button or menu of EyeDrop, right after closing what it sits in. Only the click itself has to be over: nothing waits for a window
+    /// that is still fading, because the capture leaves out all of EyeDrop's windows.
+    func beginNext(mode: Mode = .copy) { DispatchQueue.main.async { self.begin(mode: mode) } }
+
     func begin(mode: Mode) {
         guard !isActive else { return }
         begin()
@@ -163,7 +167,8 @@ final class PickerController {
         }
     }
 
-    func cancel() { lastEndReason = "cancel"; end(restoreFocus: true) }
+    /// Without `restoreFocus` if a window of EyeDrop comes next, or the app from before would be brought to the front over it.
+    func cancel(restoreFocus: Bool = true) { lastEndReason = "cancel"; end(restoreFocus: restoreFocus) }
 
     private func end(restoreFocus: Bool) {
         guard isActive else { return }
@@ -367,7 +372,7 @@ final class PickerController {
 
     private func handleKey(_ e: NSEvent) {
         if e.keyCode == 43 && e.modifierFlags.contains(.command) {   // ⌘, → Settings
-            cancel()
+            cancel(restoreFocus: false)
             SettingsWindowController.shared.show()
             return
         }

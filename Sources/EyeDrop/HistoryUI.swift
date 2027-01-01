@@ -43,9 +43,14 @@ enum HistoryPresenter {
 final class StatusItemController: NSObject, NSPopoverDelegate {
     static let shared = StatusItemController()
     private var item: NSStatusItem?
-    private var popover: NSPopover?
+    /// The open one. One that is fading away is in `leaving` and no longer counts, so the next can open at once.
+    private(set) var popover: NSPopover?
+    private var leaving: [NSPopover] = []
+    private var closedAt: TimeInterval = 0
+    /// Tests only: what the popover hangs on instead of the menu bar icon.
+    var testAnchor: NSView?
 
-    var isVisible: Bool { item != nil }
+    var isVisible: Bool { item != nil || testAnchor != nil }
     var isPopoverShown: Bool { popover?.isShown == true }
 
     func setVisible(_ visible: Bool) {
@@ -77,32 +82,47 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             item?.menu = nil
             return
         }
-        isPopoverShown ? closePopover() : showPopover()
+        if isPopoverShown { closePopover() } else if !closedByThisClick { showPopover() }
     }
 
-    @objc private func pick() { DispatchQueue.main.async { PickerController.shared.begin() } }
+    /// Pressing the icon while the popover is open already closes it, before the button hears of the click. It must not open again then.
+    private var closedByThisClick: Bool {
+        guard NSApp.currentEvent?.type == .leftMouseUp else { return false }
+        let pressed = ProcessInfo.processInfo.systemUptime - CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseDown)
+        return closedAt >= pressed
+    }
+
+    @objc private func pick() { PickerController.shared.beginNext() }
     @objc private func settings() { SettingsWindowController.shared.show() }
 
     func showPopover() {
-        guard let button = item?.button else { FloatingHistoryPanel.shared.show(); return }
+        guard let button = testAnchor ?? item?.button else { FloatingHistoryPanel.shared.show(); return }
         if popover == nil {
             let p = NSPopover()
-            p.behavior = .transient
+            p.behavior = testAnchor == nil ? .transient : .applicationDefined
             p.animates = true
             p.delegate = self
             p.contentViewController = NSHostingController(rootView: HistoryCompactView(onDismiss: { StatusItemController.shared.closePopover() }))
             popover = p
         }
-        NSApp.activate(ignoringOtherApps: true)
+        if testAnchor == nil { NSApp.activate(ignoringOtherApps: true) }
         popover?.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         Screens.shared.check()
     }
 
     func closePopover() { popover?.performClose(nil) }
 
-    func popoverDidClose(_ notification: Notification) {
-        popover?.contentViewController = nil   // nothing stays alive in the background
+    func popoverWillClose(_ notification: Notification) {
+        guard let gone = notification.object as? NSPopover, gone === popover else { return }
+        closedAt = ProcessInfo.processInfo.systemUptime
+        leaving.append(gone)
         popover = nil
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        guard let gone = notification.object as? NSPopover else { return }
+        gone.contentViewController = nil   // nothing stays alive in the background
+        leaving.removeAll { $0 === gone }
     }
 }
 
@@ -487,7 +507,7 @@ struct ContrastView: View {
 
             Button {
                 onPick()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { PickerController.shared.begin(mode: .contrastPair) }
+                PickerController.shared.beginNext(mode: .contrastPair)
             } label: {
                 Label("Pick text and background", systemImage: "eyedropper.full").frame(maxWidth: .infinity)
             }
@@ -537,7 +557,7 @@ struct ContrastWell: View {
                 Menu {
                     Button {
                         onPick()
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { PickerController.shared.begin(mode: .contrastSlot(slot)) }
+                        PickerController.shared.beginNext(mode: .contrastSlot(slot))
                     } label: { Label("Pick from Screen", systemImage: "eyedropper") }
                     if !store.entries.isEmpty {
                         Divider()

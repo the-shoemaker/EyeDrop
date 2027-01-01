@@ -85,7 +85,7 @@ struct SettingsRoot: View {
 
 @MainActor private func startPicking() {
     SettingsWindowController.shared.currentWindow?.orderOut(nil)
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { PickerController.shared.begin() }
+    PickerController.shared.beginNext()
 }
 
 /// "20%" or "20 %", "1.6" or "1,6": as the language writes it.

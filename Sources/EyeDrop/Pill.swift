@@ -7,7 +7,7 @@ import QuartzCore
 final class PillPresenter {
     static let shared = PillPresenter()
 
-    private let window: NSWindow
+    let window: NSWindow
     private let root = CALayer()
     private let marker = CAShapeLayer()
     private let markerOutline = CAShapeLayer()
