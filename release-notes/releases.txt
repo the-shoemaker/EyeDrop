@@ -3,3 +3,4 @@
 1.1.1 2026-12-28T07:10 Permissions that keep themselves up to date
 1.1.2 2026-12-30T01:05 Updates only if you want them
 1.1.3 2026-12-30T13:19 Search without the jump
+1.1.4 2027-01-01T12:06 No more waiting for windows
